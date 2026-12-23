@@ -60,7 +60,7 @@ function useAngles(): string[] {
     let list: string[]
     if (f) {
       const from = f.parentLabels.map((l) => l.toLowerCase())
-      list = [from.join(' '), ...f.crossings.slice(0, 2), ...f.crossings.slice(0, 1).map((c) => `${c} ${object}`), ...from]
+      list = [harvestTermFor({ nodes, fusions }, f.id), ...f.crossings.slice(0, 2), ...f.crossings.slice(0, 1).map((c) => `${c} ${object}`), ...from]
     } else if (selectedId && nodes[selectedId]) {
       const word = harvestTermFor({ nodes, fusions }, selectedId)
       const parent = nodes[selectedId].parentId

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { FEET, TALL } from './Specimen'
 import { SEED_ID, useGraph, worldPosition } from '../store/useGraph'
 
 type Controls = {
@@ -25,6 +26,15 @@ const still = window.matchMedia('(prefers-reduced-motion: reduce)')
  * the whole coral is one key away. The moment a hand touches the controls the
  * move is dropped: a camera that argues is worse than one that does nothing.
  */
+/** The part of the screen the wandering card leaves alone: above it, or beside it when it is off to one side. */
+function room() {
+  const top = document.querySelector('.hud__top')?.getBoundingClientRect().bottom ?? 0
+  const card = document.querySelector('.found')?.getBoundingClientRect()
+  const all = { left: 0, right: window.innerWidth, top, bottom: window.innerHeight }
+  if (!card) return all
+  return card.left > all.right * 0.4 ? { ...all, right: card.left } : { ...all, bottom: card.top }
+}
+
 export function CameraRig() {
   const controls = useThree((s) => s.controls) as unknown as Controls
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
@@ -55,9 +65,21 @@ export function CameraRig() {
     const { nodes, fusions, wander } = useGraph.getState()
     const ids = Object.keys(nodes)
     if (wander) {
-      // aimed below its feet, so it stands clear of the card about it
-      goal.current = { center: new THREE.Vector3(0, 0.6, 0), distance: 15 * portrait, until: performance.now() + EASE_MS }
-      return
+      // the card is still on its way in, and how big it is decides everything here
+      const id = window.setTimeout(() => {
+        // whatever the card has not covered is all there is to stand in
+        const free = room()
+        const high = Math.max(0.3, (free.bottom - free.top) / size.height)
+        const wide = Math.max(0.3, (free.right - free.left) / size.width)
+        const spread = 2 * Math.tan(THREE.MathUtils.degToRad(23))
+        const distance = Math.max((TALL + 1.6) / (spread * high), 9.4 / (spread * (size.width / size.height) * wide))
+        goal.current = {
+          center: new THREE.Vector3(0, FEET + TALL / 2, 0),
+          distance: Math.min(26, distance),
+          until: performance.now() + EASE_MS,
+        }
+      }, 160)
+      return () => window.clearTimeout(id)
     }
     if (ids.length === 0) {
       goal.current = { center: new THREE.Vector3(0, 4.1, 0), distance: 13.75 * portrait, until: performance.now() + EASE_MS }
@@ -103,7 +125,11 @@ export function CameraRig() {
     // asking where the panels are costs a layout, and they do not move often
     if (s.tick++ % 12 === 0) {
       const rect = (q: string) => document.querySelector(q)?.getBoundingClientRect()
-      if (size.width <= 680) {
+      if (useGraph.getState().wander) {
+        const free = room()
+        s.wantX = size.width / 2 - (free.left + free.right) / 2
+        s.wantY = size.height / 2 - (free.top + free.bottom) / 2
+      } else if (size.width <= 680) {
         const top = rect('.hud__top')?.bottom ?? 0
         const bottom = logOpen ? size.height : (rect('.hud__dock')?.top ?? size.height)
         s.wantX = 0

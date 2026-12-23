@@ -46,7 +46,7 @@ export function Hint() {
       ? `${coarse ? 'tap' : 'click'} a word to see where it goes`
       : inMix === 0
         ? selected
-          ? 'press + mix on two ideas that have nothing to do with each other'
+          ? 'press + mix on two that do not belong together'
           : `now pick two ideas that do not belong together, and mix them`
         : inMix === 1
           ? 'one more. the further away the better'

@@ -50,7 +50,13 @@ export function Worlds() {
             <h2>{planted ? 'same ideas, somewhere else' : 'where to?'}</h2>
             <button onClick={() => setOpen(false)}>done</button>
           </header>
-          <ul ref={strip}>
+          <ul
+            ref={strip}
+            // a mouse wheel only goes up and down, and this only goes sideways
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
+            }}
+          >
             {WORLDS.map((w) => (
               <li key={w.id}>
                 <button aria-current={w.id === here} onClick={() => goTo(w.id)}>

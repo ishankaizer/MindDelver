@@ -25,6 +25,9 @@ const STOPWORDS = new Set([
   'from', 'by', 'is', 'are', 'was', 'be', 'that', 'this', 'it', 'its', 'as',
   'make', 'making', 'design', 'designing', 'create', 'based', 'about', 'some',
   'i', 'me', 'my', 'we', 'need', 'want', 'new', 'project', 'thing',
+  'near', 'into', 'onto', 'who', 'which', 'has', 'have', 'can', 'not', 'but', 'when', 'where', 'their',
+  'your', 'our', 'his', 'her', 'them', 'they', 'you', 'very', 'like', 'something', 'someone', 'would',
+  'could', 'should', 'will', 'also', 'just', 'use', 'used', 'using', 'inside', 'under', 'over',
 ])
 
 const key = (label: string) => label.toLowerCase().trim()

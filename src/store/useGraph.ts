@@ -14,6 +14,7 @@ import {
 } from '../lib/brain'
 import {
   INDEX,
+  basisOf,
   SEED_ID,
   bodyAlong,
   decodeDive,
@@ -434,7 +435,7 @@ export const useGraph = create<GraphState>((set, get) => {
     plant: (brief, given) => {
       // the page fades out over a third of a second, which is long enough for a
       // second click on the same button to plant the same brief twice
-      if (get().brief && performance.now() - plantedAt < 900) return
+      if (get().brief === brief && performance.now() - plantedAt < 900) return
       plantedAt = performance.now()
       flushSave()
       stamp = 0
@@ -859,26 +860,39 @@ function save() {
   const { diveId, brief, world, nodes, fusions, pins, unsaved, say } = useGraph.getState()
   if (!diveId || !brief) return
 
-  let id = diveId
-  if (stamp && stampOf(diveId) > stamp) {
-    // the same dive is open in another tab and has been written to since. Saving
-    // over it would throw that work away, so this one becomes its own dive
-    id = newDiveId()
-    setCurrent(id)
-    useGraph.setState({ diveId: id })
-    say('this dive was also changed in another tab, so yours is now a separate copy. both are kept.')
-  }
+  // the same dive is open in another tab and has been written to since. Saving
+  // over it would throw that work away
+  if (stamp && stampOf(diveId) > stamp) return part()
 
-  const at = shelve(id, { brief, world, nodes, fusions, pins })
+  const at = shelve(diveId, { brief, world, nodes, fusions, pins }, stamp)
   if (at) stamp = at
   if (!at !== unsaved) useGraph.setState({ unsaved: !at })
   if (!at && !unsaved) say('this browser has stopped saving. share a link to keep this dive.')
 }
 
-/** Another tab wrote to the dive that is open here. With nothing of our own to lose, follow it. */
+/** What is in this tab becomes a dive of its own, and the other tab keeps the old one. */
+function part() {
+  const id = newDiveId()
+  setCurrent(id)
+  stamp = 0
+  useGraph.setState({ diveId: id })
+  save()
+  useGraph.getState().say('this dive was also changed in another tab, so yours is now a separate copy. both are kept.')
+}
+
+/**
+ * Another tab wrote to the dive that is open here. If it started from what this
+ * tab last saved, there is nothing here that it does not have, so follow it.
+ * If it did not, the two were saved in the same instant, neither having seen the
+ * other: the later one keeps the dive and the earlier one parts from it.
+ */
 window.addEventListener('storage', (e) => {
   const { diveId, reopen, selectedId } = useGraph.getState()
-  if (e.key !== INDEX || !diveId || timer !== undefined || stampOf(diveId) <= stamp) return
+  if (e.key !== INDEX || !diveId || timer !== undefined || !stamp) return
+  const theirs = stampOf(diveId)
+  if (theirs === stamp) return
+  if (theirs < stamp) return save()
+  if (basisOf(diveId) !== stamp) return part()
   if (reopen(diveId) && selectedId && useGraph.getState().nodes[selectedId]) useGraph.setState({ selectedId })
 })
 

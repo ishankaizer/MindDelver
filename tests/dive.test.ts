@@ -21,6 +21,7 @@ let answer: (url: URL) => Word[] | 'down' = () => []
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(() => {
+  useGraph.getState().surface()
   localStorage.clear()
   vi.stubGlobal('fetch', async (u: string) => {
     const words = answer(new URL(u))
@@ -71,7 +72,7 @@ describe('the brain', () => {
     expect(briefObject('packaging for single-origin coffee')).toBe('packaging')
     expect(briefObject('Design a desk lamp for a jazz musician')).toBe('desk lamp')
     expect(headWord('you may not ground your club in it')).toBe('club')
-    expect(seedTerms('a golf trophy for a golf club in Mysore')).toEqual(['mysore', 'trophy', 'golf', 'club'])
+    expect(seedTerms('a golf trophy for a golf club in Mysore')).toEqual(['golf', 'trophy', 'club', 'mysore'])
   })
 })
 
@@ -142,8 +143,10 @@ describe('the store', () => {
       return S().selectedId!
     }
     const f1 = await cross(a, b)
-    const f2 = await cross(a, b)
+    // crossing the same two again takes you back to it
+    expect(await cross(b, a)).toBe(f1)
     S().dismissFusion(f1)
+    const f2 = await cross(a, b)
     const f3 = await cross(f2, a)
     expect(new Set([f1, f2, f3]).size).toBe(3)
     expect(S().fusions.at(-1)!.parentIds).toContain(f2)
@@ -169,8 +172,8 @@ describe('keeping a dive', () => {
     await S().makeFusion()
     S().writeNote(S().fusions[0].id, 'a stool that glows \u2713')
     S().togglePin({ id: 'p1', title: 't', creator: 'c', license: 'cc by', thumb: 'https://a/b.jpg', link: 'https://a', source: 's', query: 'q' })
-    const { brief, nodes, fusions, pins } = S()
-    return { brief, nodes, fusions, pins }
+    const { brief, world, nodes, fusions, pins } = S()
+    return { brief, world, nodes, fusions, pins }
   }
 
   it('survives a link, shape and all', async () => {

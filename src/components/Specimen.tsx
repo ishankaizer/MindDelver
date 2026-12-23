@@ -4,7 +4,9 @@ import * as THREE from 'three'
 import { drawSpecimen, type Specimen as Kind } from '../lib/chimera'
 import { FAUNA } from '../lib/fauna'
 
-const TALL = 6.4
+/** how high it stands off the perch, and the most room it may take. The camera frames by these */
+export const FEET = 0.4
+export const TALL = 6.4
 
 /** The one you have just met, standing where a brief would otherwise be planted. */
 export function Specimen({ of }: { of: Kind }) {
@@ -36,7 +38,7 @@ export function Specimen({ of }: { of: Kind }) {
     const age = Math.min(1, (performance.now() - born.current) / 520)
     const pop = 1 + 1.9 * Math.pow(age - 1, 3) + 0.9 * Math.pow(age - 1, 2)
     m.scale.set(high * aspect * pop, high * pop, 1)
-    m.position.y = 0.4 + (high * pop) / 2 + Math.sin(t * 1.3) * 0.12
+    m.position.y = FEET + (high * pop) / 2 + Math.sin(t * 1.3) * 0.12
     m.rotation.y = Math.atan2(camera.position.x - m.position.x, camera.position.z - m.position.z)
   })
 

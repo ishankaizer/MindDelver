@@ -319,7 +319,7 @@ export async function decodeDive(code: string): Promise<Dive | null> {
 
 /* ---------- the shelf ---------- */
 
-export type Shelved = { id: string; brief: string; world: WorldId; ideas: number; concepts: number; at: number }
+export type Shelved = { id: string; brief: string; world: WorldId; ideas: number; concepts: number; at: number; was?: number }
 
 export const INDEX = 'divien.dives'
 const slot = (id: string) => `divien.dive.${id}`
@@ -333,34 +333,52 @@ function read<T>(key: string): T | null {
   }
 }
 
+const entryOf = (id: string, dive: Dive, at: number, was: number): Shelved => ({
+  id,
+  brief: dive.brief,
+  world: dive.world,
+  ideas: Object.keys(dive.nodes).length - 1,
+  concepts: dive.fusions.length,
+  at,
+  was,
+})
+
 export function shelf(): Shelved[] {
-  const list = read<Shelved[]>(INDEX)
-  return Array.isArray(list)
-    ? list
+  const raw = read<Shelved[]>(INDEX)
+  const list = Array.isArray(raw)
+    ? raw
         .filter((d) => d && typeof d.id === 'string' && typeof d.brief === 'string')
-        .map((d) => ({ ...d, world: isWorld(d.world) ? d.world : 'reef' }))
+        .map((d) => ({ ...d, world: isWorld(d.world) ? d.world : ('reef' as const) }))
     : []
+  // two tabs writing the list in the same instant can each miss the other's entry.
+  // The dives themselves are still there, so any that got lost are put back
+  try {
+    const known = new Set(list.map((d) => d.id))
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(slot('')) || known.has(key.slice(slot('').length))) continue
+      const dive = unpackDive(read(key))
+      if (dive) list.push(entryOf(key.slice(slot('').length), dive, 0, 0))
+    }
+  } catch {
+    /* no storage, so nothing lost in it either */
+  }
+  return list
 }
 
-/** When this dive was last written, by whichever tab wrote it. */
+/** When this dive was last written, by whichever tab wrote it, and what that tab had started from. */
 export const stampOf = (id: string): number => shelf().find((d) => d.id === id)?.at ?? 0
+export const basisOf = (id: string): number => shelf().find((d) => d.id === id)?.was ?? 0
 
 /**
  * The time it was written, or 0 when the browser refused, which the person needs
  * to hear about. Nothing old is thrown out to make room: it used to keep sixty
  * and drop the sixty-first without a word, which is not a thing to do to somebody.
  */
-export function shelve(id: string, dive: Dive): number {
+export function shelve(id: string, dive: Dive, was = 0): number {
   const list = shelf()
-  const at = Math.max(Date.now(), (list.find((d) => d.id === id)?.at ?? 0) + 1)
-  const entry: Shelved = {
-    id,
-    brief: dive.brief,
-    world: dive.world,
-    ideas: Object.keys(dive.nodes).length - 1,
-    concepts: dive.fusions.length,
-    at,
-  }
+  // the fraction is so that two tabs in the same millisecond still have an order
+  const at = Math.max(Date.now(), (list.find((d) => d.id === id)?.at ?? 0) + 1) + Math.random() * 0.9
+  const entry = entryOf(id, dive, at, was)
   try {
     localStorage.setItem(slot(id), JSON.stringify(packDive(dive)))
     localStorage.setItem(INDEX, JSON.stringify([entry, ...list.filter((d) => d.id !== id)]))

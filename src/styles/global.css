@@ -1103,7 +1103,7 @@ button:disabled {
 
 .worlds li {
   flex: none;
-  width: 168px;
+  width: 158px;
 }
 
 .worlds li button {
@@ -1833,6 +1833,11 @@ button:disabled {
     padding: 12px 14px;
   }
 
+  /* the question already says both of them */
+  .found__does {
+    display: none;
+  }
+
   .seed-prompt h1 {
     font-size: 54px;
   }
@@ -1930,6 +1935,11 @@ button:disabled {
 
   .found {
     padding: 14px 14px 10px;
+  }
+
+  /* the question already says both of them, and the creature needs the room */
+  .found__does {
+    display: none;
   }
 
   .found__do button {

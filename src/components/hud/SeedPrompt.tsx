@@ -34,6 +34,12 @@ function Shelf() {
   const [all, setAll] = useState(false)
   // deleting is the one thing here undo cannot reach, so it takes two taps
   const [sure, setSure] = useState<string | null>(null)
+  // another tab may be adding to it while this one sits here
+  useEffect(() => {
+    const again = () => setDives(shelf())
+    window.addEventListener('storage', again)
+    return () => window.removeEventListener('storage', again)
+  }, [])
   if (dives.length === 0) return null
 
   return (
