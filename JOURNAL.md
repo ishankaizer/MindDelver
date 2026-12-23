@@ -45,6 +45,9 @@ sandbox, so those were tested against mocked replies. The first thing to do on t
 live site is open references and see that real pictures arrive. iPhone hold was
 tested with emulated touch, not on an iPhone.
 
+**Commits**: `fa63c55` (engine), `22b2758` (interface). On the working branch, waiting for
+Ishan's go-ahead before `master`, because `master` is the live site.
+
 **Next**: the mushroom theme, and the two items under open questions.
 
 ---
