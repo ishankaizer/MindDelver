@@ -10,6 +10,40 @@ you did.
 
 ---
 
+## 2026-12-23 - Wandering, reasons, references, and less furniture
+
+Same request as the entry below, second half. Commits `8d9f597` onwards.
+
+**Wandering** (no brief). Rejected: a random brief generator, which is only a brief you
+did not write. What is there instead is a creature wearing something it should not, two
+true things about them, and a question that gives both to an ordinary object. There are
+7425 pairs. Kept ones are stored whole: keeping only the seed was smaller, but adding a
+single creature later would have changed every one anybody had kept.
+"Grow it" makes a dive from the object, the creature and the thing it wears.
+
+**Connections.** The old way pooled all related words and ranked by total, so a word
+that was everything to one side and nothing to the other could win. Now a word is only
+as good as its weaker side and says why it is there. "Find links" does the same from one
+idea to the other branches.
+
+**References.** Four lenses in place of one grid, and the search follows the selection,
+because the old one asked you to think of a search at the moment you had run out of
+thoughts. **Not tried against the live services** (see open questions).
+
+**Interface.** Gone: the guide that opened itself, the permanent facet legend, the
+control bar full of key names, the empty mix tray, the model key button in the corner,
+the dead "branched" button. Kept: every action still has a visible button.
+
+**The break test.** Its findings are fixed and replayed in a browser, except that junk
+JSON, the hung model call and non-English briefs were fixed without a browser replay.
+The worst was two tabs; the first fix for it still lost work when both saved in the same
+instant, which only the replay caught. Briefs in other alphabets still cannot branch,
+because the word source only knows English, but the page now says so.
+
+**Next:** see it on Ishan's phone. Then the three open questions in the README.
+
+---
+
 ## 2026-12-23 - Fourteen worlds instead of one reef
 
 **Asked for:** a massive asset list, more biomes across land, sky and space, each

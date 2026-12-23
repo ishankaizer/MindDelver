@@ -472,16 +472,17 @@ export const useGraph = create<GraphState>((set, get) => {
       set({ ...EMPTY, world, wander: specimenOf(seed, world), frameAll: s.frameAll + 1 })
     },
 
-    revisit: (k) =>
-      set((s) => ({ ...EMPTY, world: k.world, wander: specimenOf(k.seed, k.world), frameAll: s.frameAll + 1 })),
+    revisit: (k) => set((s) => ({ ...EMPTY, world: k.world, wander: k, frameAll: s.frameAll + 1 })),
 
     keepSpecimen: () => {
-      const { wander, kept } = get()
+      const { wander } = get()
       if (!wander) return
+      // read fresh, since another tab may have kept something too
+      const kept = cabinet()
       const has = kept.some((k) => k.seed === wander.seed)
       const next = has
         ? kept.filter((k) => k.seed !== wander.seed)
-        : [{ seed: wander.seed, world: wander.world }, ...kept]
+        : [wander, ...kept]
       set({ kept: next })
       if (!setCabinet(next)) get().say('this browser is not letting it be kept.')
     },

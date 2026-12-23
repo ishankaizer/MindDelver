@@ -4,9 +4,11 @@
 in the interface is Divien. The old name survives in localStorage keys
 (`bhulandar.*`) on purpose: renaming those would forget people's settings.*
 
-A 3D spatial brainstorming tool. You plant a brief, it branches into a coral
-sculpture of everything the words in that brief can mean, and you pull branches
-together to get concepts you would not have reached on your own.
+A 3D spatial brainstorming tool. You plant a brief, it branches into
+a growing thing made of everything the words in that brief can mean, and you cross
+the branches that have no business together to get concepts you would not have
+reached on your own. It grows in one of fourteen worlds, and each world makes it
+spread differently.
 
 Built by Ishan (@ishankaizer). Local path `X:\CLAUDE\Bhulandar`, remote
 `https://github.com/ishankaizer/MindDelver.git`, branch `master`.
@@ -33,12 +35,16 @@ a failure. Six nodes that disagree with each other is a success.
 3. **Fuse.** Add two or three nodes to "the mix" and combine them. This is
    explicitly Little Alchemy logic: two things crossed give a third thing.
    A result is an ingredient: a concept can go straight back into the mix.
-4. **Harvest.** Pull image references for what you landed on. Lives in the
-   logbook's references tab and asks two open archives (Openverse and Wikimedia
-   Commons) that answer a browser directly, with no key, and credit every maker.
-   The project started life as a request for a Pinterest / Google Images
-   scraper. Neither can be read from a browser, so those are links that open
-   already searched instead.
+4. **Harvest.** Look for references for what you landed on. The drawer follows
+   whatever is selected, suggests its own searches, and has four lenses: pictures,
+   things people made, living things, and reading (see Architecture). Pinterest and
+   Google Images cannot be read from a browser, so those are links that open
+   already searched.
+
+**Or do not have a brief.** "Just wander" puts something impossible in front of you:
+one of 75 creatures wearing one of 99 things, with two behaviours and a question that
+gives those behaviours to an ordinary object. Keep it, meet another, go somewhere
+else, or grow it into a dive.
 
 ## The six facets
 
@@ -48,17 +54,21 @@ flat list of related words.**
 
 | id | label | what it asks | colour |
 |---|---|---|---|
-| `sense` | means | every thing the word can mean | `#EADCC8` bone |
-| `kind` | kinds | narrower and wider than it | `#4FD99A` sea green |
-| `quality` | qualities | how it gets described | `#FF6F9F` anemone pink |
-| `part` | parts | what it is made of, what it belongs to | `#FF9247` coral orange |
-| `context` | nearby | what it drags in, read against your brief | `#A97BF0` urchin purple |
-| `sideways` | sideways | the same word **ignoring** your brief | `#DCE85C` algae lime |
+| `sense` | meaning | every thing the word can mean | `#EADCC8` bone |
+| `kind` | kind of thing | narrower and wider than it | `#4FD99A` sea green |
+| `quality` | how it is | how it gets described | `#FF6F9F` anemone pink |
+| `part` | part of it | what it is made of, what it belongs to | `#FF9247` coral orange |
+| `context` | brings to mind | what it leads to, read against your brief | `#A97BF0` urchin purple |
+| `sideways` | wild card | the same word **ignoring** your brief | `#DCE85C` algae lime |
+
+The labels are what a person sees and can be reworded. The ids are in every saved dive
+and cannot.
 
 `sideways` is deliberately unbiased. Do not "improve" it by feeding it the
 brief. Its whole job is to be the one facet that is not trying to be relevant.
 
-The facet colours are reef life on purpose, so they read against blue water.
+The facet colours came from reef life. In the other worlds they are kept apart from
+the scenery by an ink outline instead (see lessons).
 
 ## Running it
 
@@ -74,30 +84,30 @@ No API key is needed for anything except the optional LLM upgrade to fusion.
 
 ## Controls
 
-A permanent control bar sits at the bottom, and `?` opens a full "how to dive"
-overlay which auto-opens once on the first ever planted brief. **Do not hide the
-controls again.** Shift-click alone was undiscoverable, which is why adding to
-the mix is reachable three ways.
+Everything can be done with visible buttons; the keys are a second way. **Do not hide
+the controls again.** Shift-click alone was undiscoverable. There are five buttons for
+the whole dive (world, see all, ideas, share, help) and everything else is on the card
+of the thing it belongs to. One hint at a time says what to do next, until the first
+crossing has been made, and then never again. Nothing opens itself.
 
 | key | does |
 |---|---|
-| `enter` | branch out from the selected node |
-| arrows | walk the coral: sideways through siblings, up is outward, down is back |
+| `enter` | branch out from the selected idea |
+| arrows | walk from idea to idea |
 | `m` | add selected to the mix (also shift-click, right-click, or hold on touch) |
-| `c` | combine what is in the mix |
-| `x` | clear the mix |
-| `del` | prune the branch, or let go of the concept |
+| `c` | cross what is in the mix |
+| `del` | cut the branch, or the concept |
 | `z` | undo that |
-| `f` | frame the whole coral |
-| `l` | logbook: concepts, references, map |
-| `r` | find pictures of what is selected |
-| `p` | cycle pixel grade (`pixel` / `soft` / `clean`, stored in localStorage) |
-| `n` | new brief (the current one is already saved) |
-| `esc` | step back out: guide, logbook, selection |
-| `?` | the full guide |
+| `f` | see all of it |
+| `l` | the drawer: all ideas, concepts, references |
+| `r` | references for what is selected |
+| `space` | when wandering: another one. `k` keeps it |
+| `esc` | step back out |
+| `?` | how this works, and settings |
 
-Drag to swim. **Hovering a sphere is how you read an unlabelled node**, which is
-why the hint line says so.
+There is deliberately no key for leaving a dive: it used to be `n`, and typing with
+nothing focused threw people out. Browser back comes out of a dive and forward goes
+back in. Holding a key down counts as one press.
 
 ### Touch (phone / tablet)
 
@@ -114,22 +124,13 @@ assumed a mouse and a wide screen:
   It used to lean on `onContextMenu`, which iOS never sends (see lessons).
 - On touch every node has an invisible hit sphere twice its size.
 - `usePointerCoarse()` in `lib/usePointerCoarse.ts` (`matchMedia('(pointer: coarse)')`)
-  swaps the guide's and control bar's copy from "shift-click" / "hover" /
+  swaps the guide's and hint's copy from "shift-click" / "hover" /
   "right-click" to "hold" / "tap" / touch-only rows, since none of the
   mouse-only verbs exist on a phone.
-- `.hud__top` (brief + legend) and `.hud__dock` (detail + mix tray +
-  control bar) are new wrapper divs in `Hud.tsx` that do nothing on
-  desktop, but below 680px become the only positioned elements and their
-  children go `position: static` and stack in a column. Without this the
-  four corner panels, each absolutely positioned for a wide screen,
-  physically overlap on a phone.
-- The legend, stacked at full width, is six rows plus the model-key
-  control: tall enough to push the reef itself into a squeezed middle
-  strip. Below 680px it starts collapsed behind a `facets` toggle
-  (`legendOpen` state in `Hud.tsx`, `.legend-wrap__toggle` /
-  `.legend-wrap__body` in the CSS) instead of sitting open by default.
-  The toggle itself stays hidden above 680px, where the corner box is
-  small enough that collapsing it would just be an extra tap for nothing.
+- `.hud__top` and `.hud__dock` in `Hud.tsx` hold everything. Below 680px wide they
+  become two stacks and their children go static. A phone on its side is wide enough
+  for the desktop layout but not tall enough for its sizes, so it has its own block
+  (`max-height: 520px`).
 - `index.html`'s viewport meta gained `maximum-scale=1, user-scalable=no,
   viewport-fit=cover`: native pinch-zoom would otherwise fight
   `OrbitControls`' own pinch-to-dolly, and `viewport-fit=cover` plus
@@ -189,7 +190,16 @@ Vite + React + TypeScript, react-three-fiber + drei, zustand, framer-motion,
 - `src/lib/provoke.ts` turns a mix into three "moves": forcing sentences such as
   "make the trophy out of X, let Y decide where it wears through". This is what
   makes combining worth doing **without a model key**. Deterministic per roll.
-- `src/lib/sources/images.ts` the two picture archives, dealt alternately.
+- `src/lib/sources/images.ts` four lenses. Pictures: Openverse, Wikimedia Commons.
+  Made: Art Institute of Chicago, V&A. Living: iNaturalist. Reading: Wikipedia, Open
+  Library. No keys. Each source can fail alone.
+- `src/lib/connect.ts` decides what two ideas have to do with each other. Each side is
+  ranked on its own, a word scores as its **weaker** side, common words are marked
+  down, and every crossing keeps the reason it is one. With nothing shared it looks for
+  a stepping stone (a leads to x, x leads to b). `findLinks` asks the same of one idea
+  against the other branches, and throws out synonyms because those are not news.
+- `src/lib/chimera.ts` what you meet when wandering, worked out from a seed. Kept ones
+  are stored whole, so the lists of creatures and things can be added to freely.
 - `src/lib/brainData.ts` holds a small curated `BRAIN` / `FUSIONS` prior that
   seeds the first few children when a term happens to be covered.
 - `src/lib/sources/llm.ts` is **optional**. Ishan has no Anthropic API key, only
@@ -199,15 +209,16 @@ Vite + React + TypeScript, react-three-fiber + drei, zustand, framer-motion,
 
 ### The sculpture
 
-- `src/lib/growth.ts` tapered tubes, branch curves, and the fan logic.
+- `src/lib/growth.ts` tapered tubes and the fan logic. `src/lib/forms.ts` the fourteen
+  ways to spread, one per world.
 - `src/components/Limb.tsx`, `Blob.tsx`, `FusionLayer.tsx`.
 - `src/store/useGraph.ts` zustand store, `SEED_ID`, `PIXEL_GRADES`,
   `worldPosition()`.
 
-**Spatial form is decided: living growth / coral.** Tapered tubes growing from a
-central seed, springy sway, the camera orbits one sculpture. This was picked
-over a free-floating constellation and over flat depth planes. **Do not redesign
-it without asking.**
+**Spatial form is decided: something that grows.** Limbs from a central seed, and the
+camera orbits one sculpture. Coral is the reef's form and the default; the other
+thirteen were asked for on 2026-12-23. A free-floating constellation and flat depth
+planes were both turned down early. **Do not go there without asking.**
 
 ### Keeping things
 
@@ -216,7 +227,10 @@ it without asking.**
   id and depth, so `dir` is the only geometry kept. **`nodeBody()` is therefore a
   save format.** Change its maths and every saved coral changes shape.
 - `useGraph.ts` saves half a second after any change and again when the page is
-  hidden. Every dive goes on the shelf on the landing page (newest 60).
+  hidden. Every dive goes on the shelf on the landing page, and none is ever dropped
+  to make room.
+- Two tabs on one dive: every save records which version it was built on. A tab with
+  nothing new follows the other; if both changed, one becomes a separate dive.
 - A share link is the packed dive, deflated, in the URL **fragment**, so it never
   reaches a server. `unpackDive` trusts none of it: ids, facets and addresses are
   validated because somebody else may have written the link.
@@ -224,32 +238,34 @@ it without asking.**
 
 ### The interface
 
-- `src/components/hud/` one file per panel. `Log.tsx` is the logbook; its map tab
-  (`Outline.tsx`) is the whole coral as a keyboard and screen-reader tree, and is
-  what is left when a browser has no WebGL.
+- `src/components/hud/` one file per panel. `Log.tsx` is the drawer; its first tab
+  (`Outline.tsx`) is every idea as a keyboard and screen-reader tree, and is what is
+  left when a browser has no WebGL.
+- `src/lib/theme.ts` lights the chrome from the world: six numbers on `:root`, and
+  `global.css` builds every colour out of them. **Never hard-code a colour there.**
+- `src/lib/travel.ts` the haze between two worlds. Painting a cast takes about half a
+  second and this hides it. It always lifts, whatever happens in between.
+- `src/lib/useHistory.ts` browser back and forward.
 - `src/components/CameraRig.tsx` frames what you just opened, not everything, and
   drops the move the instant a hand touches the controls.
-- `src/lib/sound.ts` synthesised, off until asked for. Six facets, six notes.
+- `src/lib/sound.ts` synthesised, off until asked for. Six facets, six notes, tuned to
+  the world, with that world's own background and small noises.
 
-### The reef (the world it grows in)
+### The worlds
 
-- `src/lib/sea.ts` the `SEA` palette, `FLOOR_Y = -12`, the seeded `rng()`, and
-  the canvas/texture helpers. **No assets are ever shipped.** Everything is
-  generated at runtime at `NearestFilter`.
-- `src/lib/sprites.ts` the cast: 23 generators (`SpriteKind`) painted in full
-  colour from three-tone ramps, plus `SPRITE_HEIGHT` and the `SOFT` set of
-  things that sway.
-- `src/lib/atlas.ts` shelf-packs every generated sprite into one texture.
-- `src/lib/reefLibrary.ts` generates the whole cast once at module scope.
-- `src/components/ReefField.tsx` one instanced quad for everything standing on
-  the sand.
-- `src/components/Reef.tsx` the seafloor caustic shader, the lit mounds, and the
-  layer definitions that place roughly 1200 pieces.
-- `src/lib/fish.ts` + `src/components/Fish.tsx` eight species as two-frame
-  strips, one species per shoal.
-- `src/components/Atmosphere.tsx` backdrop sphere, god rays, lit ceiling, and
-  the near-field shaft planes.
-- `src/components/PixelPass.tsx` the pixel pass, last in the composer.
+- `src/lib/worlds.ts` **a world is one entry here and nothing else**: air, earth, sky,
+  fog, floor, what stands, what moves, how ideas spread, the chrome accent, the sound.
+  To add one, add an entry, then a growth form if it needs a new one.
+- `src/lib/{flora,sprites,builds}.ts` what stands there. `src/lib/{fauna,fish}.ts` what
+  moves there. **No assets are ever shipped.** Everything is painted at runtime at
+  `NearestFilter`, with the helpers in `paint.ts` and `sea.ts`.
+- `src/lib/cast.ts` paints a world's atlas the first time it is visited, keeps three.
+- `src/components/Scenery.tsx` floors, mounds, landmarks, scatter. `Standing.tsx` one
+  instanced quad for everything standing. `Herds.tsx` the animals, one call.
+- `src/components/Atmosphere.tsx` the sky shader, light shafts, the light rig.
+- `src/components/Specimen.tsx` the one you meet when wandering.
+- `src/components/PixelPass.tsx` the pixel pass, last in the composer, with the
+  current world's palette.
 - `src/lib/cell.ts` sizes the canvas so that one drawn pixel **is** one cell of
   the grid, and CSS scales it up. See lessons.
 
@@ -259,12 +275,12 @@ explicit ToneMapping the frame blows out.
 
 ### Visual direction
 
-**Underwater pixel art.** Deep blue and teal water, god rays, dithered
-gradients, real parallax. Every reference Ishan gave was a pixel-art underwater
-game. The old warm amber and paper look is gone; **do not bring it back.**
-
-Two growth themes are planned. Underwater is being built out fully first.
-**Mushroom is the planned second.**
+**Pixel art, everywhere.** Fixed palettes, dithered gradients, real parallax, one grid
+for everything. It began underwater because every reference Ishan gave was a pixel-art
+underwater game, and the reef is still the front door. On 2026-12-23 he asked for land,
+sky, space and places that could not exist, with no limits, so the setting is open now.
+The look is not. The old warm amber and paper **interface** is gone; do not bring it
+back. (The paper sea is a place, not a skin.)
 
 ---
 
@@ -298,6 +314,17 @@ Each of these cost real time at least once.
   `scale={[-1,1,1]}` trick silently rendered nothing.
 - Distance is fog plus a **light** cool tint. A `color` multiply can only
   darken, so tinting hard turns the horizon black instead of hazy.
+
+**Many worlds**
+
+- **Ideas get lost in a busy or bright world.** Symptom: a correct tree that nobody can
+  see. What fixed it: an ink outline on every idea (inverted hull), larger shapes, haze
+  over what stands behind them, and nothing tall in the middle of the scene.
+- One palette shared by every world made them all look like the reef with the lights
+  changed. The palette has to change with the place.
+- Things put directly overhead or flat below the camera are never seen. The black hole
+  and the aurora were both drawn perfectly and invisible for this reason.
+- `ReefField` in the lesson below is now `Standing.tsx`.
 
 **The reef**
 
@@ -347,6 +374,18 @@ Each of these cost real time at least once.
   **second copy** of the store after any hot reload, because the live one has a
   `?t=` suffix. Look the real URL up in `performance.getEntriesByType('resource')`.
 
+- **Two tabs saving at once each read their own stale storage.** `localStorage` is per
+  process and catches up late, so "is there a newer save?" can say no in both. Symptom:
+  the last thing added in one tab quietly gone. A timestamp is not enough; each save
+  also records the save it started from.
+- **A 200 is not an answer.** A hotel login page answers 200 as well. Check the shape
+  before caching, or a word has no meanings all session.
+- Anything awaited needs a timeout, or one hung request locks a button for good.
+- When a phone takes the GPU away, a new canvas is simpler than repairing the old one.
+  Taking the old one down fires the same event, so count, or it loops.
+- "How far back shows everything" cannot be guessed from the size of the tree. Measure
+  it along the camera's own axes. Symptom: branches cut off at the sides of a phone.
+
 **Labels** (solved 2026-09-16, do not undo)
 
 - Branches fan on an even ring with a hard minimum angle off the parent axis
@@ -383,7 +422,8 @@ Each of these cost real time at least once.
 
 ## Not built yet
 
-- **The mushroom theme.** The second growth theme, after underwater.
+- Nothing promised is outstanding. The mushroom theme that used to be here became
+  lantern wood.
 
 ## Known open questions
 
@@ -394,6 +434,14 @@ Each of these cost real time at least once.
 - Share links grow with the coral. A big one can pass 8000 characters, which some
   chat apps cut. Fixing that needs somewhere to store dives, which means a server.
   Raised 2026-12-23, not decided.
+
+- **The new reference sources have only been tried against made-up answers.** The
+  sandbox they were written in cannot reach the Art Institute, V&A, iNaturalist, Open
+  Library or Wikipedia. If one lens says "nobody answered" on the live site, look there
+  first: `src/lib/sources/images.ts`. Raised 2026-12-23.
+- Frame rate in the new worlds has only been compared with the reef under a software
+  renderer (same number of draw calls, up to six times the triangles). It has not been
+  seen on Ishan's phone. Raised 2026-12-23.
 
 Settled: *the reef competes with the coral for attention* (raised 2026-09-18). The
 water thickens as the coral grows, the coral ignores the fog, tall things go hazy,

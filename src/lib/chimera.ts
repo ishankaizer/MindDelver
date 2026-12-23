@@ -363,14 +363,27 @@ export function drawSpecimen(s: Specimen): Portrait {
 /* ---------- the cabinet ---------- */
 
 const CABINET = 'divien.cabinet'
-export type Kept = { seed: number; world: WorldId }
+/**
+ * Kept whole, not as the seed it came from. A seed only means anything against the
+ * lists above, so adding one creature to them would have turned everything anybody
+ * had kept into something else.
+ */
+export type Kept = Specimen
+
+const isKept = (k: Partial<Specimen> | null): k is Specimen =>
+  !!k &&
+  Number.isInteger(k.seed) &&
+  WORLDS.some((w) => w.id === k.world) &&
+  !!BODIES[k.body as FaunaKind] &&
+  !!CROWNS[k.crown as FloraKind] &&
+  [k.name, k.bodyName, k.crownName, k.habit, k.object, k.ask].every((t) => typeof t === 'string') &&
+  Array.isArray(k.does) &&
+  k.does.length === 2
 
 export function cabinet(): Kept[] {
   try {
-    const list = JSON.parse(localStorage.getItem(CABINET) ?? '[]') as Kept[]
-    return Array.isArray(list)
-      ? list.filter((k) => k && Number.isInteger(k.seed) && WORLDS.some((w) => w.id === k.world)).slice(0, 200)
-      : []
+    const list = JSON.parse(localStorage.getItem(CABINET) ?? '[]')
+    return Array.isArray(list) ? list.filter(isKept) : []
   } catch {
     return []
   }

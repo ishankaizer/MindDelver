@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { specimenOf } from '../../lib/chimera'
 import { travel, wander as go } from '../../lib/travel'
 import { leave } from '../../lib/useHistory'
 import { worldOf } from '../../lib/worlds'
@@ -45,7 +44,7 @@ export function Wander() {
                     travel(k.world, () => revisit(k))
                   }}
                 >
-                  {specimenOf(k.seed, k.world).name}
+                  {k.name}
                   <span>{worldOf(k.world).name}</span>
                 </button>
               </li>

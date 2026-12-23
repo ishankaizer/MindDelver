@@ -63,9 +63,10 @@ prevent.
   frequently, not just once at the end of a session. GitHub is the only copy
   guaranteed to survive between sessions right now. An uncommitted or unpushed
   change does not exist as far as the next session is concerned.
-- **Do not redesign the decided things without asking**: the coral growth form,
-  the six facets, the underwater pixel-art direction, the explicit controls, or
-  the label rules. All four are documented in the README with the reasoning.
+- **Do not redesign the decided things without asking**: ideas growing from
+  one seed, the six facets, the pixel-art look, the explicit controls, or
+  the label rules. The setting is open (any world, real or not) and so is how each
+  one spreads: Ishan opened both on 2026-12-23. All of it is documented in the README with the reasoning.
 - **Verify in the browser before claiming something works.** `npm run dev`, port
   5180. A clean typecheck is not evidence that a 3D scene renders; the last
   session's work typechecked fine and still had a dark slab sitting in the

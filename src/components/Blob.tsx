@@ -150,7 +150,7 @@ export function Blob({ node }: { node: IdeaNode }) {
     if (labelRef.current) {
       mesh.getWorldPosition(world)
       const dist = world.distanceTo(camera.position)
-      const near = THREE.MathUtils.clamp(1 - (dist - 14) / 40, 0.6, 1)
+      const near = THREE.MathUtils.clamp(1 - (dist - 14) / 60, 0.85, 1)
 
       const entry = entryRef.current
       entry.el = labelRef.current

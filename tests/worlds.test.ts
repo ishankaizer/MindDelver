@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedTerms } from '../src/lib/brain'
-import { SPECIMENS, an, specimenOf } from '../src/lib/chimera'
+import { SPECIMENS, an, cabinet, specimenOf } from '../src/lib/chimera'
 import { bridge, cross, findLinks, reachOf } from '../src/lib/connect'
 import { packDive, shelf, shelve, unpackDive, type Dive } from '../src/lib/dive'
 import { look } from '../src/lib/sources/images'
@@ -95,6 +95,9 @@ describe('wandering', () => {
     g.meet()
     g.keepSpecimen()
     expect(useGraph.getState().kept).toHaveLength(1)
+    expect(cabinet()).toEqual([useGraph.getState().wander])
+    localStorage.setItem('divien.cabinet', JSON.stringify([null, { seed: 1 }, cabinet()[0]]))
+    expect(cabinet()).toHaveLength(1)
     g.keepSpecimen()
     expect(useGraph.getState().kept).toHaveLength(0)
   })

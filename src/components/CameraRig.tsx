@@ -61,6 +61,29 @@ export function CameraRig() {
     }
   }
 
+  /** As close as it can be with every one of these on the screen, from the side it is being looked at. */
+  const fit = (points: THREE.Vector3[]) => {
+    const across = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0)
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1)
+    const back = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 2)
+    const seen = new THREE.Box3().setFromPoints(
+      points.map((p) => new THREE.Vector3(p.dot(across), p.dot(up), p.dot(back))),
+    )
+    const mid = seen.getCenter(new THREE.Vector3())
+    const half = seen.getSize(new THREE.Vector3()).divideScalar(2)
+    const slope = Math.tan(THREE.MathUtils.degToRad(23))
+    // on a phone the bars take about a third of the height, and a name needs room beside it
+    const small = size.width <= 680
+    const distance =
+      half.z * 0.6 +
+      Math.max((half.x + (small ? 1 : 2)) / (slope * (size.width / size.height)), (half.y + 1.6) / (slope * (small ? 0.62 : 0.8)))
+    goal.current = {
+      center: across.multiplyScalar(mid.x).add(up.multiplyScalar(mid.y)).add(back.multiplyScalar(mid.z)),
+      distance: THREE.MathUtils.clamp(distance, 12, 44),
+      until: performance.now() + EASE_MS,
+    }
+  }
+
   useEffect(() => {
     const { nodes, fusions, wander } = useGraph.getState()
     const ids = Object.keys(nodes)
@@ -85,7 +108,7 @@ export function CameraRig() {
       goal.current = { center: new THREE.Vector3(0, 4.1, 0), distance: 13.75 * portrait, until: performance.now() + EASE_MS }
       return
     }
-    aim([...ids.map((id) => worldPosition(nodes, id)), ...fusions.map((f) => f.position)], 4, 12)
+    fit([...ids.map((id) => worldPosition(nodes, id)), ...fusions.map((f) => f.position)])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameAll])
 
