@@ -13,17 +13,19 @@ import {
 } from '../lib/brain'
 import {
   SEED_ID,
+  bodyAlong,
   decodeDive,
   discard,
-  nodeBody,
   shelve,
   unshelve,
   type Dive,
   type Pin,
 } from '../lib/dive'
 import type { FacetId } from '../lib/facets'
-import { childDirection, gapDirection, seedDirection } from '../lib/growth'
+import { spread } from '../lib/forms'
+import { branchLength, gapDirection } from '../lib/growth'
 import { provoke, type Ingredient } from '../lib/provoke'
+import { isWorld, lowestIdea, worldOf, type WorldId } from '../lib/worlds'
 
 export { SEED_ID }
 
@@ -121,6 +123,8 @@ export type LogTab = 'concepts' | 'references' | 'map'
 export type Notice = { id: number; text: string; undo?: boolean }
 
 type GraphState = {
+  world: WorldId
+  setWorld: (id: WorldId) => void
   diveId: string
   brief: string
   nodes: Record<string, IdeaNode>
@@ -187,9 +191,8 @@ function makeNode(
     pending: false,
     failed: false,
     empty: false,
-    dir,
     born: performance.now(),
-    ...nodeBody(id, depth),
+    ...bodyAlong(id, depth, dir),
     ...extra,
   }
 }
@@ -257,6 +260,60 @@ function ingredientFor(s: GraphState, id: string): MixInput | null {
   return f ? { label: f.title, query: f.term, parts: [], qualities: [] } : null
 }
 
+/** Which way each of a node's next `n` children goes, in the manner of the world it is in. */
+function ways(world: WorldId, nodes: Record<string, IdeaNode>, parent: IdeaNode, n: number): THREE.Vector3[] {
+  const w = worldOf(world)
+  const depth = parent.depth + 1
+  return spread(
+    w.form,
+    { at: worldPosition(nodes, parent.id), parent: parent.dir, depth, seed: parent.seed, reach: branchLength(depth) },
+    n,
+    Object.keys(nodes)
+      .filter((k) => k !== parent.id)
+      .map((k) => worldPosition(nodes, k)),
+    lowestIdea(w),
+  )
+}
+
+/** Somewhere among the things a concept was made from, and clear of the other concepts. */
+function perch(from: THREE.Vector3[], others: THREE.Vector3[]): THREE.Vector3 {
+  const at = new THREE.Vector3()
+  from.forEach((p) => at.add(p))
+  at.multiplyScalar(1 / Math.max(1, from.length))
+  at.y += 1.4
+  while (others.some((o) => o.distanceTo(at) < 1.5)) at.y += 1.7
+  return at
+}
+
+/**
+ * The same ideas, grown again the way a different world grows them. Nothing is
+ * lost or renamed: only where each branch goes.
+ */
+function regrow(world: WorldId, nodes: Record<string, IdeaNode>, fusions: FusionBlob[]) {
+  const next: Record<string, IdeaNode> = { [SEED_ID]: nodes[SEED_ID] }
+  const now = performance.now()
+  const line = [SEED_ID]
+  while (line.length > 0) {
+    const parent = next[line.shift()!]
+    const dirs = ways(world, next, parent, parent.childIds.length)
+    parent.childIds.forEach((id, i) => {
+      const n = nodes[id]
+      next[id] = { ...n, ...bodyAlong(id, n.depth, dirs[i]), born: now + 500 + n.depth * 240 + i * 25 }
+      line.push(id)
+    })
+  }
+  const moved: FusionBlob[] = []
+  for (const f of fusions) {
+    const from = f.parentIds
+      .map((id) => (next[id] ? worldPosition(next, id) : moved.find((m) => m.id === id)?.position))
+      .filter((x) => x !== undefined)
+    moved.push(from.length ? { ...f, position: perch(from, moved.map((m) => m.position)), born: now + 1500 } : f)
+  }
+  return { nodes: next, fusions: moved }
+}
+
+const WORLD_KEY = 'divien.world'
+
 let counter = 0
 const nextId = (prefix = 'n') => `${prefix}${++counter}`
 
@@ -313,8 +370,11 @@ export const useGraph = create<GraphState>((set, get) => {
     set((s) => ({ ...EMPTY, ...dive, diveId: id, frameAll: s.frameAll + 1 }))
   }
 
+  const lastWorld = recall(WORLD_KEY)
+
   return {
     ...EMPTY,
+    world: isWorld(lastWorld) ? lastWorld : 'reef',
     pixelGrade: storedGrade(),
     guideOpen: false,
     logTab: 'concepts',
@@ -332,14 +392,23 @@ export const useGraph = create<GraphState>((set, get) => {
       const found = seedTerms(brief)
       // a brief made entirely of small words still deserves something to pull on
       const terms = found.length > 0 ? found : [briefObject(brief)]
+      const dirs = ways(get().world, nodes, seedNode, terms.length)
       terms.forEach((term, i) => {
         const nid = nextId()
-        nodes[nid] = makeNode(nid, term, 'sense', seedNode, seedDirection(i, terms.length))
+        nodes[nid] = makeNode(nid, term, 'sense', seedNode, dirs[i])
         seedNode.childIds.push(nid)
       })
 
       setCurrent(id)
       set((s) => ({ ...EMPTY, diveId: id, brief, nodes, frameAll: s.frameAll + 1 }))
+    },
+
+    setWorld: (id) => {
+      const s = get()
+      if (id === s.world) return
+      remember(WORLD_KEY, id)
+      if (!s.brief) set({ world: id })
+      else set({ world: id, ...regrow(id, s.nodes, s.fusions), frameAll: s.frameAll + 1 })
     },
 
     surface: () => {
@@ -435,10 +504,10 @@ export const useGraph = create<GraphState>((set, get) => {
       next[id] = parentCopy
 
       const now = performance.now()
+      const dirs = ways(get().world, next, parentCopy, sprouts.length)
       sprouts.forEach((s, i) => {
         const cid = nextId()
-        const dir = childDirection(parentCopy.dir, i, sprouts.length, parentCopy.depth + 1, parentCopy.seed)
-        next[cid] = makeNode(cid, s.label, s.facet, parentCopy, dir, {
+        next[cid] = makeNode(cid, s.label, s.facet, parentCopy, dirs[i], {
           note: s.note,
           tag: s.tag,
           queryTerm: s.query ?? s.label,
@@ -553,13 +622,11 @@ export const useGraph = create<GraphState>((set, get) => {
       }
       if (get().diveId !== diveId) return
 
-      const centroid = new THREE.Vector3()
-      items.forEach((m) => centroid.add(m.position))
-      centroid.multiplyScalar(1 / items.length)
-      centroid.y += 1.4
-      // two concepts off the same neighbourhood would otherwise share a spot
       const { fusions } = get()
-      while (fusions.some((f) => f.position.distanceTo(centroid) < 1.5)) centroid.y += 1.7
+      const position = perch(
+        items.map((m) => m.position),
+        fusions.map((f) => f.position),
+      )
 
       const id = nextId('f')
       set({
@@ -572,7 +639,7 @@ export const useGraph = create<GraphState>((set, get) => {
             note: '',
             parentIds: items.map((m) => m.id),
             parentLabels: items.map((m) => m.label),
-            position: centroid,
+            position,
             born: performance.now(),
           },
         ],
@@ -651,16 +718,16 @@ let warned = false
 function save() {
   window.clearTimeout(timer)
   timer = undefined
-  const { diveId, brief, nodes, fusions, pins } = useGraph.getState()
+  const { diveId, brief, world, nodes, fusions, pins } = useGraph.getState()
   if (!diveId || !brief) return
-  if (!shelve(diveId, { brief, nodes, fusions, pins }) && !warned) {
+  if (!shelve(diveId, { brief, world, nodes, fusions, pins }) && !warned) {
     warned = true
     useGraph.getState().say('this browser is not letting the dive be saved. copy a link to keep it.')
   }
 }
 
 useGraph.subscribe((s, prev) => {
-  if (!s.diveId || (s.nodes === prev.nodes && s.fusions === prev.fusions && s.pins === prev.pins)) return
+  if (!s.diveId || (s.nodes === prev.nodes && s.world === prev.world && s.fusions === prev.fusions && s.pins === prev.pins)) return
   window.clearTimeout(timer)
   timer = window.setTimeout(save, SAVE_AFTER_MS)
 })

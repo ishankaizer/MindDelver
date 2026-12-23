@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { SEED_ID, useGraph } from '../store/useGraph'
-import { branchCurve, quaternionTo, taperedTubeGeometry } from '../lib/growth'
+import { FORMS, limbCurve } from '../lib/forms'
+import { quaternionTo, taperedTubeGeometry } from '../lib/growth'
 import { FACETS } from '../lib/facets'
+import { worldOf } from '../lib/worlds'
 import { Blob } from './Blob'
 
 const easeOutBack = (x: number) => {
@@ -41,17 +43,22 @@ export function Limb({ id }: { id: string }) {
   const tipRef = useRef<THREE.Group>(null)
   const growRef = useRef(0)
 
+  const { limb, thick } = useGraph((s) => FORMS[worldOf(s.world).form])
+
   const geometry = useMemo(() => {
     if (!node) return null
-    const parentRadius = node.radius * 1.55
+    const r = node.radius * thick
+    // a corner needs a ring either side of it or the tube pinches flat there
+    const jointed = limb === 'jag' || limb === 'elbow'
     return taperedTubeGeometry(
-      branchCurve(node.length, node.bend),
-      18,
-      parentRadius,
-      node.radius,
-      9,
+      limbCurve(limb, node.length, node.bend, node.dir, node.seed),
+      limb === 'straight' ? 4 : jointed ? 26 : 18,
+      r * (jointed ? 1.15 : 1.55),
+      r,
+      jointed ? 5 : 8,
     )
-  }, [node?.length, node?.radius, node?.bend])
+  }, [node?.length, node?.radius, node?.bend, node?.dir, node?.seed, limb, thick])
+  useEffect(() => () => geometry?.dispose(), [geometry])
 
   /**
    * The tube's uv.x runs base to tip, so the branch can fade from the colour of

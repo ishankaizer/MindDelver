@@ -1,4 +1,5 @@
-import { pixelCanvas, rng } from './sea'
+import { RAMPS, SAND, STONE, STONE_WARM, painter, pick, type Painter, type Ramp, type RampName, type Sprite } from './paint'
+import { rng } from './sea'
 
 /**
  * The reef's cast of sprites, generated at runtime rather than shipped as art.
@@ -12,163 +13,12 @@ import { pixelCanvas, rng } from './sea'
  * repeated bush.
  */
 
-/**
- * Every ramp is three tones plus an accent, and every tone is a swatch the
- * pixel pass already owns. Picking colours the palette cannot represent is the
- * fastest way to get mud: the nearest-colour match would drag them onto some
- * unrelated blue.
- */
-export type Ramp = { shade: string; mid: string; light: string; tip: string }
-
-export const RAMPS = {
-  rose: { shade: '#8E2A52', mid: '#C2467A', light: '#FF6F9F', tip: '#F4EAD2' },
-  crimson: { shade: '#7A1F33', mid: '#D1354E', light: '#FF7A6B', tip: '#FFC23D' },
-  ember: { shade: '#7A3311', mid: '#C25A1E', light: '#FF9247', tip: '#FFD86B' },
-  sun: { shade: '#C25A1E', mid: '#FFC23D', light: '#FFD86B', tip: '#F4EAD2' },
-  lime: { shade: '#5E6B22', mid: '#9AA83A', light: '#DCE85C', tip: '#F4EAD2' },
-  jade: { shade: '#1F7A6A', mid: '#2A8F68', light: '#4FD99A', tip: '#DCE85C' },
-  violet: { shade: '#432C6B', mid: '#6B4BA8', light: '#A97BF0', tip: '#E26EDE' },
-  orchid: { shade: '#6B4BA8', mid: '#E26EDE', light: '#FF6F9F', tip: '#D7F7F4' },
-  bone: { shade: '#8A8A78', mid: '#C9B98E', light: '#E8D9AE', tip: '#F4EAD2' },
-} satisfies Record<string, Ramp>
-
-export type RampName = keyof typeof RAMPS
-
-/**
- * Stone stays desaturated so the living colour has something to sit against,
- * but never blue: a rock painted in the water's own hue stops being a rock and
- * becomes a hole in the seabed.
- */
-const STONE: Ramp = { shade: '#2A3A46', mid: '#4A5560', light: '#8A8A78', tip: '#C9B98E' }
-const STONE_WARM: Ramp = { shade: '#4A5560', mid: '#8A8A78', light: '#C9B98E', tip: '#E8D9AE' }
-
-const OUTLINE = '#0E2E56'
-const SAND = '#C9B98E'
-
-const RGB = new Map<string, [number, number, number]>()
-function rgb(hex: string): [number, number, number] {
-  let v = RGB.get(hex)
-  if (!v) {
-    const n = parseInt(hex.slice(1), 16)
-    v = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-    RGB.set(hex, v)
-  }
-  return v
-}
-
-/**
- * A sprite carries its own aspect so the scene can pick a height and get the
- * width for free. Scaling a card to an arbitrary rectangle is what makes
- * generated pixel art look melted.
- *
- * It hands back a canvas rather than a texture because every sprite ends up
- * packed into one atlas: a texture each would mean a material each, and a
- * material each means a draw call each.
- */
-export type Sprite = { canvas: HTMLCanvasElement; aspect: number }
-
-/**
- * Writing bytes into one ImageData beats fillRect per pixel by enough to matter
- * when the reef builds fifty sprites during the first frame, and the alpha
- * channel doubles as the mask the outline pass reads.
- */
-function painter(w: number, h: number) {
-  const { canvas, ctx } = pixelCanvas(w, h)
-  const img = ctx.createImageData(w, h)
-  const d = img.data
-
-  const px = (x: number, y: number, hex: string) => {
-    const ix = Math.round(x)
-    const iy = Math.round(y)
-    if (ix < 0 || iy < 0 || ix >= w || iy >= h) return
-    const c = rgb(hex)
-    const i = (iy * w + ix) * 4
-    d[i] = c[0]
-    d[i + 1] = c[1]
-    d[i + 2] = c[2]
-    d[i + 3] = 255
-  }
-
-  const clear = (x: number, y: number) => {
-    const ix = Math.round(x)
-    const iy = Math.round(y)
-    if (ix < 0 || iy < 0 || ix >= w || iy >= h) return
-    d[(iy * w + ix) * 4 + 3] = 0
-  }
-
-  const rect = (x: number, y: number, rw: number, rh: number, hex: string) => {
-    for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) px(x + i, y + j, hex)
-  }
-
-  const disc = (cx: number, cy: number, r: number, hex: string) => {
-    const r2 = r * r
-    for (let y = Math.floor(cy - r); y <= cy + r; y++) {
-      for (let x = Math.floor(cx - r); x <= cx + r; x++) {
-        const dx = x - cx
-        const dy = y - cy
-        if (dx * dx + dy * dy <= r2) px(x, y, hex)
-      }
-    }
-  }
-
-  /** Bridges short horizontal gaps on alternate rows, turning a branch skeleton into a net. */
-  const weave = (maxGap: number, hex: string) => {
-    for (let y = 0; y < h; y += 2) {
-      let run = -1
-      for (let x = 0; x < w; x++) {
-        const solid = d[(y * w + x) * 4 + 3] > 0
-        if (solid) {
-          if (run >= 0 && x - run > 1 && x - run <= maxGap) {
-            for (let g = run + 1; g < x; g++) px(g, y, hex)
-          }
-          run = x
-        }
-      }
-    }
-  }
-
-  /** A one-cell dark border. It is what makes a sprite sit in the water rather than dissolve into it. */
-  const outline = (hex = OUTLINE) => {
-    const c = rgb(hex)
-    const add: number[] = []
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4
-        if (d[i + 3] > 0) continue
-        const near =
-          (x > 0 && d[i - 1] > 0) ||
-          (x < w - 1 && d[i + 7] > 0) ||
-          (y > 0 && d[i - w * 4 + 3] > 0) ||
-          (y < h - 1 && d[i + w * 4 + 3] > 0)
-        if (near) add.push(i)
-      }
-    }
-    for (const i of add) {
-      d[i] = c[0]
-      d[i + 1] = c[1]
-      d[i + 2] = c[2]
-      d[i + 3] = 255
-    }
-  }
-
-  const finish = (): Sprite => {
-    ctx.putImageData(img, 0, 0)
-    return { canvas, aspect: w / h }
-  }
-
-  return { px, clear, rect, disc, weave, outline, finish, w, h }
-}
-
-type Painter = ReturnType<typeof painter>
 
 const RAMP_KEYS = Object.keys(RAMPS) as RampName[]
 const WARM: RampName[] = ['rose', 'crimson', 'ember', 'sun', 'orchid']
 /** Everything except bone, which reads as driftwood the moment it grows branches. */
 const LIVE: RampName[] = ['rose', 'crimson', 'ember', 'sun', 'lime', 'jade', 'violet', 'orchid']
 
-function pick<T>(rand: () => number, list: readonly T[]) {
-  return list[Math.floor(rand() * list.length) % list.length]
-}
 
 /**
  * A limb of a branching coral. Each step lays a short span of cells across the

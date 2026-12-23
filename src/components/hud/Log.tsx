@@ -8,8 +8,8 @@ import { References } from './References'
 import { Said } from './Said'
 
 function thisDive(): Dive {
-  const { brief, nodes, fusions, pins } = useGraph.getState()
-  return { brief, nodes, fusions, pins }
+  const { brief, world, nodes, fusions, pins } = useGraph.getState()
+  return { brief, world, nodes, fusions, pins }
 }
 
 function Concepts() {

@@ -3,10 +3,12 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { FACETS } from '../lib/facets'
+import { FORMS, type NodeShape } from '../lib/forms'
 import { labels, type LabelEntry } from '../lib/labels'
 import { createRimMaterial } from '../lib/rim'
 import { useNodeGestures } from '../lib/useNodeGestures'
 import { usePointerCoarse } from '../lib/usePointerCoarse'
+import { worldOf } from '../lib/worlds'
 import { useGraph, type IdeaNode } from '../store/useGraph'
 
 export function blobRadius(depth: number) {
@@ -22,6 +24,28 @@ const easeOutBack = (x: number) => {
 /** The one non-sea colour in the scene, so "in the mix" cannot be mistaken
  *  for a facet hue. */
 const MIX_GOLD = new THREE.Color('#FFD86B')
+
+/** An idea is a different object in every world, and the same colour in all of them. */
+function Shape({ shape, r }: { shape: NodeShape; r: number }) {
+  switch (shape) {
+    case 'crystal':
+      return <octahedronGeometry args={[r * 1.25, 0]} />
+    case 'box':
+      return <boxGeometry args={[r * 1.7, r * 1.7, r * 1.7]} />
+    case 'rock':
+      return <dodecahedronGeometry args={[r * 1.12, 0]} />
+    case 'lantern':
+      return <cylinderGeometry args={[r * 0.72, r, r * 2, 8]} />
+    case 'balloon':
+      return <sphereGeometry args={[r * 1.12, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.86]} />
+    case 'page':
+      return <coneGeometry args={[r * 1.25, r * 2, 3]} />
+    default:
+      return <sphereGeometry args={[r, 28, 20]} />
+  }
+}
+
+const FACETED: ReadonlySet<NodeShape> = new Set<NodeShape>(['crystal', 'box', 'rock', 'lantern', 'page'])
 
 export function Blob({ node }: { node: IdeaNode }) {
   const grow = useGraph((s) => s.grow)
@@ -55,6 +79,7 @@ export function Blob({ node }: { node: IdeaNode }) {
   })
 
   const coarse = usePointerCoarse()
+  const shape = useGraph((s) => FORMS[worldOf(s.world).form].shape)
   const [hovered, setHovered] = useState(false)
   const shellRef = useRef<THREE.Group>(null)
   const meshRef = useRef<THREE.Mesh>(null)
@@ -172,8 +197,10 @@ export function Blob({ node }: { node: IdeaNode }) {
           </mesh>
         ) : null}
         <mesh ref={meshRef}>
-          <sphereGeometry args={[radius, 32, 24]} />
+          <Shape shape={shape} r={radius} />
           <meshPhysicalMaterial
+            key={shape}
+            flatShading={FACETED.has(shape)}
             color={color}
             emissive={color}
             emissiveIntensity={0.12}
@@ -191,6 +218,12 @@ export function Blob({ node }: { node: IdeaNode }) {
         <mesh material={rimMaterial} raycast={() => null}>
           <sphereGeometry args={[radius * 1.2, 24, 18]} />
         </mesh>
+        {shape === 'planet' && node.childIds.length > 0 ? (
+          <mesh rotation={[1.25 + node.seed * 0.5, node.seed * 3, 0]} raycast={() => null}>
+            <ringGeometry args={[radius * 1.5, radius * 2.05, 28]} />
+            <meshBasicMaterial color={color} side={THREE.DoubleSide} fog={false} />
+          </mesh>
+        ) : null}
       </group>
 
       <Html position={[0, radius + 0.26, 0]} center zIndexRange={[6, 0]} pointerEvents="none">

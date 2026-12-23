@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { SPECIES } from '../lib/fish'
-import { reefLibrary } from '../lib/reefLibrary'
+import type { Cast } from '../lib/cast'
+import { FAUNA } from '../lib/fauna'
 import { FLOOR_Y, rng } from '../lib/sea'
+import { reliefAt, type World } from '../lib/worlds'
 
 /**
- * The fish are billboards on lazy orbits rather than anything that steers.
+ * Everything alive is a billboard on a lazy orbit rather than anything that steers.
  * Real boids would be invisible at this scale and this distance; what actually
  * reads is a shoal crossing behind the coral at one speed while a lone fish
  * drifts past in front at another, so that is what is built.
@@ -26,6 +27,7 @@ const VERT = /* glsl */ `
   attribute vec4 aWobble;  // angle offset, radius offset, height offset, personal phase
   attribute vec4 aFrame;   // atlas rect of this species' two-frame strip
   attribute vec3 aMeta;    // width, height, tail beat
+  attribute vec4 aWay;     // how far it wanders, rise and fall, how often, feet on the ground
 
   varying vec2 vUv;
   varying float vFogDepth;
@@ -33,11 +35,11 @@ const VERT = /* glsl */ `
   void main() {
     float phase = aWobble.w;
     float angle = aOrbit.w + uTime * aOrbit.z + aWobble.x;
-    float radius = aOrbit.x + aWobble.y + sin(uTime * 0.37 + phase) * 0.8;
+    float radius = aOrbit.x + aWobble.y + sin(uTime * 0.37 + phase) * aWay.x;
 
     vec3 centre = vec3(
       cos(angle) * radius,
-      aOrbit.y + aWobble.z + sin(uTime * 0.63 + phase) * 0.7,
+      aOrbit.y + aWobble.z + sin(uTime * aWay.z + phase) * aWay.y,
       sin(angle) * radius
     );
 
@@ -52,7 +54,7 @@ const VERT = /* glsl */ `
 
     vec3 world = centre
       + right * (position.x * aMeta.x * facing)
-      + vec3(0.0, position.y * aMeta.y, 0.0);
+      + vec3(0.0, (position.y + aWay.w * 0.5) * aMeta.y, 0.0);
 
     // two frames on one strip: the tail flicks between them on its own beat
     float frame = mod(floor(uTime * aMeta.z + phase), 2.0);
@@ -80,90 +82,85 @@ const FRAG = /* glsl */ `
   }
 `
 
-const SHOALS = 6
-const LONERS = 10
+type Member = {
+  frame: number
+  orbit: [number, number, number, number]
+  wobble: [number, number, number, number]
+  size: number
+  beat: number
+  way: [number, number, number, number]
+}
 
-export function Fish() {
-  const material = useRef<THREE.ShaderMaterial>(null)
-  const library = reefLibrary()
+/**
+ * Who is where. A group shares one orbit and one drawing, because mixed colours in
+ * a tight group read as confetti, and its members only differ by how far off the
+ * middle of it they keep.
+ */
+function muster(world: World, cast: Cast): Member[] {
+  const rand = rng(90210)
+  const between = ([lo, hi]: [number, number]) => lo + rand() * (hi - lo)
+  const out: Member[] = []
+  const airborne = !world.ground || world.ground.look === 'cloud'
 
-  const geometry = useMemo(() => {
-    const rand = rng(90210)
-
-    type Ring = { radius: number; y: number; speed: number; phase: number }
-    const rings: Ring[] = []
-    for (let i = 0; i < SHOALS; i++) {
-      rings.push({
-        radius: 11 + rand() * 19,
-        y: FLOOR_Y + 3 + rand() * 17,
-        speed: (0.055 + rand() * 0.07) * (rand() < 0.5 ? -1 : 1),
-        phase: rand() * Math.PI * 2,
-      })
-    }
-    for (let i = 0; i < LONERS; i++) {
-      rings.push({
-        radius: 12 + rand() * 26,
-        y: FLOOR_Y + 2 + rand() * 21,
-        speed: (0.03 + rand() * 0.05) * (rand() < 0.5 ? -1 : 1),
-        phase: rand() * Math.PI * 2,
-      })
-    }
-
-    type Swimmer = { ring: number; species: number; size: number; wobble: [number, number, number, number]; beat: number }
-    const swimmers: Swimmer[] = []
-
-    // sizes are judged against the coral, not against a real fish: anything
-    // scaled honestly beside a twelve-metre sculpture would be one pixel
-    for (let r = 0; r < SHOALS; r++) {
-      // a shoal is one species: mixed colours in a tight group read as confetti
-      const species = Math.floor(rand() * SPECIES.length)
-      const members = 9 + Math.floor(rand() * 9)
-      for (let i = 0; i < members; i++) {
-        swimmers.push({
-          ring: r,
-          species,
-          size: 0.4 + rand() * 0.24,
-          wobble: [
-            (rand() - 0.5) * 0.5,
-            (rand() - 0.5) * 4.5,
-            (rand() - 0.5) * 3.2,
-            rand() * Math.PI * 2,
+  for (const { who, groups, each = 1 } of world.fauna) {
+    const b = FAUNA[who]
+    const frames = cast.beasts.get(who)!
+    const base = between(b.size)
+    for (let g = 0; g < groups; g++) {
+      const radius = between(b.r)
+      const speed = between(b.speed) * (rand() < 0.5 ? -1 : 1)
+      const phase = rand() * Math.PI * 2
+      const walks = b.way === 'walk'
+      // something that walks needs somewhere to do it
+      const y = FLOOR_Y + between(b.y) + (walks && airborne ? 6 + rand() * 14 : 0)
+      const loose = Math.min(5, base * 2.4)
+      for (let i = 0; i < each; i++) {
+        const own = rand() * Math.PI * 2
+        const size = (each > 1 ? base : between(b.size)) * (0.86 + rand() * 0.28)
+        const file = each > 1 ? [((i - each / 2) * size * 1.7) / radius, (rand() - 0.5) * 1.6, 0] : [0, 0, 0]
+        const flock = each > 1 ? [(rand() - 0.5) * (loose * 2.6 * Math.sqrt(each / 6)) / radius, (rand() - 0.5) * loose, (rand() - 0.5) * loose * 0.8] : [0, 0, 0]
+        const off = walks ? file : flock
+        out.push({
+          frame: frames[g % frames.length],
+          orbit: [radius, y, speed, phase],
+          wobble: [off[0], off[1], off[2], own],
+          size,
+          beat: b.beat * (0.85 + rand() * 0.3),
+          way: [
+            walks ? 0.15 : 0.8,
+            b.way === 'leap' ? size * 0.62 : walks ? 0 : b.way === 'hover' ? 1.5 : 0.7,
+            b.way === 'leap' ? 0.42 : b.way === 'hover' ? 0.42 : 0.63,
+            walks ? 0.94 : 0,
           ],
-          beat: 5 + rand() * 3,
         })
       }
     }
-    for (let r = SHOALS; r < rings.length; r++) {
-      swimmers.push({
-        ring: r,
-        species: Math.floor(rand() * SPECIES.length),
-        size: 0.72 + rand() * 0.45,
-        wobble: [0, 0, 0, rand() * Math.PI * 2],
-        beat: 3.4 + rand() * 2,
-      })
-    }
+  }
+  return out
+}
 
-    const count = swimmers.length
-    const orbit = new Float32Array(count * 4)
-    const wobble = new Float32Array(count * 4)
-    const frame = new Float32Array(count * 4)
-    const meta = new Float32Array(count * 3)
+export function Herds({ world, cast }: { world: World; cast: Cast }) {
+  const material = useRef<THREE.ShaderMaterial>(null)
 
-    swimmers.forEach((fish, i) => {
-      const ring = rings[fish.ring]
-      const f = library.atlas.frames[library.fish[fish.species]]
-      orbit[i * 4] = ring.radius
-      orbit[i * 4 + 1] = ring.y
-      orbit[i * 4 + 2] = ring.speed
-      orbit[i * 4 + 3] = ring.phase
-      wobble.set(fish.wobble, i * 4)
-      frame[i * 4] = f.u
-      frame[i * 4 + 1] = f.v
-      frame[i * 4 + 2] = f.w
-      frame[i * 4 + 3] = f.h
-      meta[i * 3] = fish.size * f.aspect
-      meta[i * 3 + 1] = fish.size
-      meta[i * 3 + 2] = fish.beat
+  const geometry = useMemo(() => {
+    const all = muster(world, cast)
+    const n = all.length
+    const orbit = new Float32Array(n * 4)
+    const wobble = new Float32Array(n * 4)
+    const frame = new Float32Array(n * 4)
+    const meta = new Float32Array(n * 3)
+    const way = new Float32Array(n * 4)
+
+    all.forEach((m, i) => {
+      const f = cast.atlas.frames[m.frame]
+      // the hills start further out than most things walk, so one height will do
+      const [r, y, speed, phase] = m.orbit
+      const lift = m.way[3] ? reliefAt(world, Math.cos(phase) * r, Math.sin(phase) * r) * 0.6 : 0
+      orbit.set([r, y + lift, speed, phase], i * 4)
+      wobble.set(m.wobble, i * 4)
+      frame.set([f.u, f.v, f.w, f.h], i * 4)
+      meta.set([m.size * f.aspect, m.size, m.beat], i * 3)
+      way.set(m.way, i * 4)
     })
 
     const plane = new THREE.PlaneGeometry(1, 1)
@@ -176,19 +173,20 @@ export function Fish() {
     geo.setAttribute('aWobble', new THREE.InstancedBufferAttribute(wobble, 4))
     geo.setAttribute('aFrame', new THREE.InstancedBufferAttribute(frame, 4))
     geo.setAttribute('aMeta', new THREE.InstancedBufferAttribute(meta, 3))
-    geo.instanceCount = count
+    geo.setAttribute('aWay', new THREE.InstancedBufferAttribute(way, 4))
+    geo.instanceCount = n
     return geo
-  }, [library])
+  }, [world, cast])
 
   useEffect(() => () => geometry.dispose(), [geometry])
 
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uAtlas: { value: library.atlas.texture },
+      uAtlas: { value: cast.atlas.texture },
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     }),
-    [library],
+    [cast],
   )
 
   useFrame(({ clock }) => {

@@ -6,13 +6,15 @@ import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
 import { deconflictLabels } from '../lib/labels'
 import { createRimMaterial } from '../lib/rim'
-import { CLEAR, SEA, THICK, rng } from '../lib/sea'
+import { isleParts } from '../lib/builds'
+import { FLOOR_Y, rng } from '../lib/sea'
+import { paletteOf, worldOf, type World } from '../lib/worlds'
 import { develop } from '../lib/shutter'
 import type { Cell } from '../lib/cell'
 import { PIXEL_GRADES, SEED_ID, useGraph } from '../store/useGraph'
 import { Atmosphere } from './Atmosphere'
 import { CameraRig } from './CameraRig'
-import { FLOOR_Y, Reef } from './Reef'
+import { Scenery, Structure } from './Scenery'
 import { Limb } from './Limb'
 import { FusionLayer } from './FusionLayer'
 import { Pixelate } from './PixelPass'
@@ -76,7 +78,8 @@ function IdleDrift() {
  */
 const SPIRE_TONES = ['#8a8a78', '#7b8071', '#6c7468', '#5d6a60']
 
-function Pedestal() {
+function Pedestal({ world }: { world: World }) {
+  const tones = world.id === 'reef' ? SPIRE_TONES : [world.earth[2], world.earth[3], world.earth[3], world.earth[4]]
   const chunks = useMemo(() => {
     const top = -0.6
     const rand = rng(911)
@@ -103,11 +106,12 @@ function Pedestal() {
         position: [Math.cos(i * 2.4) * lean, y, Math.sin(i * 2.4) * lean],
         rotation: [rand() * 0.4 - 0.2, rand() * Math.PI, rand() * 0.4 - 0.2],
         scale: [width, width * squash, width * (0.82 + rand() * 0.4)],
-        color: SPIRE_TONES[i % SPIRE_TONES.length],
+        color: tones[i % tones.length],
       })
     }
     return out
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world])
 
   return (
     <group raycast={() => null}>
@@ -127,14 +131,27 @@ function Pedestal() {
   )
 }
 
-/** The brief itself: a bioluminescent core the reef has grown around. */
-function SeedCore() {
+/** Where there is no ground to reach down to, the seed brings its own. */
+function Ledge({ world }: { world: World }) {
+  // never in the way, so never asked to part. Zero itself would divide by zero in there
+  const focus = useMemo(() => ({ value: 0.001 }), [])
+  const build = useMemo(
+    () => ({
+      parts: isleParts({ x: 0, y: -0.9, z: 0, r: 2.6 }, world.earth[1], world.earth[3], world.earth[4], 12),
+    }),
+    [world],
+  )
+  return <Structure build={build} focus={focus} />
+}
+
+/** The brief itself: a lit core everything else has grown around. */
+function SeedCore({ world }: { world: World }) {
   const ref = useRef<THREE.Mesh>(null)
   const lightRef = useRef<THREE.PointLight>(null)
 
   const rim = useMemo(
-    () => createRimMaterial({ color: SEA.shallow, strength: 1.9, power: 2, falloff: 0.62 }),
-    [],
+    () => createRimMaterial({ color: world.accent, strength: 1.9, power: 2, falloff: 0.62 }),
+    [world],
   )
 
   useEffect(() => () => rim.dispose(), [rim])
@@ -154,12 +171,12 @@ function SeedCore() {
 
   return (
     <group>
-      <Pedestal />
+      {world.perch === 'isle' ? <Ledge world={world} /> : <Pedestal world={world} />}
       <mesh ref={ref}>
         <icosahedronGeometry args={[0.52, 2]} />
         <meshPhysicalMaterial
           color="#E8FBFF"
-          emissive={SEA.shallow}
+          emissive={world.accent}
           emissiveIntensity={0.55}
           roughness={0.24}
           metalness={0.1}
@@ -171,7 +188,7 @@ function SeedCore() {
       <mesh material={rim} raycast={() => null}>
         <icosahedronGeometry args={[0.72, 3]} />
       </mesh>
-      <pointLight ref={lightRef} color="#8FEAF7" intensity={9} distance={16} decay={2} />
+      <pointLight ref={lightRef} color={world.accent} intensity={9} distance={16} decay={2} />
     </group>
   )
 }
@@ -204,13 +221,13 @@ const NO_IDS: string[] = []
  * thing that ignores the fog, everything that is not an idea sinks into blue.
  */
 
-function Hush() {
+function Hush({ world }: { world: World }) {
   const count = useGraph((s) => Object.keys(s.nodes).length)
   const scene = useThree((s) => s.scene)
   useFrame((_, delta) => {
     const fog = scene.fog as THREE.FogExp2 | null
     if (!fog) return
-    const want = THREE.MathUtils.lerp(CLEAR, THICK, THREE.MathUtils.smoothstep(count, 4, 44))
+    const want = THREE.MathUtils.lerp(world.fog.clear, world.fog.thick, THREE.MathUtils.smoothstep(count, 4, 44))
     fog.density += (want - fog.density) * (1 - Math.exp(-delta * 0.9))
   })
   return null
@@ -219,14 +236,18 @@ function Hush() {
 export function Scene({ cell }: { cell: Cell }) {
   const rootIds = useGraph((s) => s.nodes[SEED_ID]?.childIds) ?? NO_IDS
   const grade = useGraph((s) => PIXEL_GRADES[s.pixelGrade])
+  const world = worldOf(useGraph((s) => s.world))
+  const palette = useMemo(() => paletteOf(world), [world])
 
   return (
     <>
-      <color attach="background" args={[SEA.trench]} />
-      <Atmosphere />
-      <Reef />
-
-      <SeedCore />
+      {/* keyed, so changing world takes the old one down whole rather than
+          asking forty materials to become something else */}
+      <group key={world.id}>
+        <Atmosphere world={world} />
+        <Scenery world={world} />
+        <SeedCore world={world} />
+      </group>
       {rootIds.map((id) => (
         <Limb key={id} id={id} />
       ))}
@@ -248,7 +269,7 @@ export function Scene({ cell }: { cell: Cell }) {
         maxPolarAngle={Math.PI * 0.62}
       />
       <CameraRig />
-      <Hush />
+      <Hush world={world} />
       <IdleDrift />
       <LabelDeconflict />
       <Shutter />
@@ -276,6 +297,7 @@ export function Scene({ cell }: { cell: Cell }) {
           palette={grade.palette}
           dither={grade.dither}
           saturation={grade.saturation}
+          colors={palette}
         />
       </EffectComposer>
     </>

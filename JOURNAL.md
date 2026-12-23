@@ -10,6 +10,35 @@ you did.
 
 ---
 
+## 2026-12-23 - Fourteen worlds instead of one reef
+
+**Asked for:** a massive asset list, more biomes across land, sky and space, each
+with its own way for ideas to spread, a far more immersive view, a break test and
+then the fixes, less UI, better references, better connections, and a mode with no
+brief at all.
+
+**The break test came first** (a subagent was told to misuse the site). It found 23
+things. The ones that lose work: two tabs overwriting each other, a save warning
+shown only once, the 61st dive silently deleting the oldest, and a held Backspace
+eating its way up the tree. Fixes follow in their own commits.
+
+**What a world is.** One entry in `src/lib/worlds.ts` and nothing else: ten air
+colours, six earth colours, a sky, a floor, what stands there, what moves there and
+which growth form ideas take. The alternative was a component per biome, which
+would have been fourteen places to fix every bug. The palette is swapped along with
+the world, because one palette for all of them made everything look like the reef
+with the lights changed.
+
+**How spreading differs.** `src/lib/forms.ts` has fourteen forms (coral, jellyfish
+bell, canopy, runners, shelves, frost, lightning, kites, formation, orbits, spiral,
+circuit, stair, page). A saved direction may now be longer or shorter than one, and
+that length is the stretch on the branch, which is why old dives and links still
+open unchanged.
+
+**This undoes two decided things on purpose**, because Ishan asked for it: the
+underwater-only setting and coral as the only growth form. The reef is still there,
+still the default, and still has its original 37 colours.
+
 ## 2026-12-23 (eighth session): as far as it goes
 
 The brief was to take it as far as it can go. Reading the whole thing first, the

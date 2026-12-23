@@ -1,5 +1,5 @@
 import { pixelCanvas, rng } from './sea'
-import type { Sprite } from './sprites'
+import type { Sprite } from './paint'
 
 /**
  * Reef fish, drawn as two frames on one strip so a fish can wag its tail by

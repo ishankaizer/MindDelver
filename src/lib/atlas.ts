@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { pixelCanvas, toTexture } from './sea'
-import type { Sprite } from './sprites'
+import type { Sprite } from './paint'
 
 /**
  * Every sprite in the dive, packed into one texture.

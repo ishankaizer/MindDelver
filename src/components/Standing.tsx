@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { CLEAR, THICK } from '../lib/sea'
 import type { Atlas } from '../lib/atlas'
 
 /**
- * Every standing piece of the reef, drawn in one call.
+ * Every standing piece of a world, drawn in one call.
  *
  * The cost of a scene like this is draw calls and per-frame CPU work, not
  * triangles: nine hundred quads is nothing for a GPU, but nine hundred meshes
@@ -100,7 +99,7 @@ const FRAG = /* glsl */ `
     fogFactor *= mix(1.0, uSilhouetteFog, vFlat);
     // once there is a coral to look at, whatever stands as tall as it does goes
     // hazy whatever its distance. A near rock is a flat grey wall otherwise
-    float busy = smoothstep(${CLEAR.toFixed(4)}, ${THICK.toFixed(4)}, fogDensity);
+    float busy = smoothstep(0.0115, 0.0185, fogDensity);
     float level = smoothstep(-8.5, -3.0, vHeight) * (1.0 - vFlat);
     fogFactor = max(fogFactor, busy * level * 0.9);
     col = mix(col, fogColor, clamp(fogFactor, 0.0, 1.0));
@@ -123,7 +122,7 @@ export type Piece = {
   silhouette?: boolean
 }
 
-export function ReefField({
+export function Standing({
   pieces,
   atlas,
   silhouetteFog = 0.55,

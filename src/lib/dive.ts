@@ -3,13 +3,16 @@ import type { FusionBlob, IdeaNode } from '../store/useGraph'
 import { FACETS, type FacetId } from './facets'
 import { branchLength, branchRadius, hash01, hashString } from './growth'
 import type { Ingredient } from './provoke'
+import { isWorld, type WorldId } from './worlds'
 
 /**
  * A dive, flattened to something that fits in localStorage or a link.
  *
  * Only what cannot be worked out again is kept. Length, radius, bend and sway
  * all fall out of a node's depth and id, so the one piece of geometry stored is
- * its direction, which depends on how many siblings it had the day it grew.
+ * its direction, which depends on how many siblings it had the day it grew and on
+ * the world it grew in. The length of that vector is a stretch on the branch:
+ * the first reef only ever saved unit ones, which is why old dives still open.
  */
 
 export type Pin = {
@@ -26,6 +29,7 @@ export type Pin = {
 
 export type Dive = {
   brief: string
+  world: WorldId
   nodes: Record<string, IdeaNode>
   fusions: FusionBlob[]
   pins: Pin[]
@@ -63,6 +67,8 @@ type PackedFusion = {
 export type PackedDive = {
   v: 1
   b: string
+  /** absent means the reef, which is the only place there used to be */
+  w?: WorldId
   n: PackedNode[]
   f: PackedFusion[]
   r: Pin[]
@@ -76,12 +82,16 @@ const round = (v: THREE.Vector3, k: number): [number, number, number] => [
   Math.round(v.z * k) / k,
 ]
 
+/** A node's direction, carrying how much longer or shorter than usual its branch is. */
+const step = (n: IdeaNode) => n.dir.clone().multiplyScalar(n.length / (nodeBody(n.id, n.depth).length || 1) || 1)
+
 export function packDive(dive: Dive): PackedDive {
   return {
     v: 1,
     b: dive.brief,
+    ...(dive.world === 'reef' ? {} : { w: dive.world }),
     n: Object.values(dive.nodes).map((n) => {
-      const out: PackedNode = { i: n.id, l: n.label, f: n.facet, p: n.parentId, d: round(n.dir, 1000) }
+      const out: PackedNode = { i: n.id, l: n.label, f: n.facet, p: n.parentId, d: round(step(n), 1000) }
       if (n.grown) out.g = 1
       if (n.empty) out.e = 1
       if (n.note) out.n = n.note
@@ -120,6 +130,14 @@ export function nodeBody(id: string, depth: number) {
     radius: depth > 0 ? branchRadius(depth) : 0.3,
     bend: [(hash01(seed * 17) - 0.5) * 0.34, (hash01(seed * 41) - 0.5) * 0.34] as [number, number],
   }
+}
+
+/** The same body pointed somewhere: `dir` may be longer or shorter than one, and the branch follows. */
+export function bodyAlong(id: string, depth: number, along: THREE.Vector3) {
+  const body = nodeBody(id, depth)
+  const k = Math.min(4, along.length())
+  if (!(k > 0.1)) return { ...body, dir: new THREE.Vector3(0, 1, 0) }
+  return { ...body, length: body.length * (Math.abs(k - 1) < 0.01 ? 1 : k), dir: along.clone().normalize() }
 }
 
 /** Ids become object keys, so a shared link does not get to choose strange ones. */
@@ -172,7 +190,7 @@ export function unpackDive(raw: unknown): Dive | null {
   while (walk.length > 0) {
     const { n, parentId, depth } = walk.shift()!
     const children = kids.get(n.i) ?? []
-    const dir = vec(n.d)
+    const dir = vec(n.d) ?? new THREE.Vector3(0, 1, 0)
     nodes[n.i] = {
       id: n.i,
       label: text(n.l, 200),
@@ -187,8 +205,7 @@ export function unpackDive(raw: unknown): Dive | null {
       pending: false,
       failed: false,
       empty: n.e === 1,
-      dir: dir && dir.lengthSq() > 0.01 ? dir.normalize() : new THREE.Vector3(0, 1, 0),
-      ...nodeBody(n.i, depth),
+      ...bodyAlong(n.i, depth, dir),
       // deeper rings arrive a beat later, so a reopened reef grows back in
       born: now + depth * 260,
     }
@@ -238,7 +255,7 @@ export function unpackDive(raw: unknown): Dive | null {
     })
   }
 
-  return { brief: text(p.b, 300), nodes, fusions, pins }
+  return { brief: text(p.b, 300), world: isWorld(p.w) ? p.w : 'reef', nodes, fusions, pins }
 }
 
 /* ---------- links ---------- */
