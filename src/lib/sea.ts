@@ -53,3 +53,7 @@ export function toTexture(canvas: HTMLCanvasElement) {
   tex.colorSpace = THREE.SRGBColorSpace
   return tex
 }
+
+/** Fog density on arrival, and once there is a whole coral to look at instead of the reef. */
+export const CLEAR = 0.01
+export const THICK = 0.021

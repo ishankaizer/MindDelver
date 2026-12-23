@@ -1,41 +1,75 @@
-import { Canvas } from '@react-three/fiber'
-import * as THREE from 'three'
-import { Scene } from './components/Scene'
+import { Component, Suspense, lazy, useEffect, type ReactNode } from 'react'
 import { Grain } from './components/Grain'
 import { Hud } from './components/Hud'
-import { useCell } from './lib/cell'
-import { useGraph } from './store/useGraph'
+import { HASH } from './lib/keep'
+import { currentDive, useGraph } from './store/useGraph'
+
+const Water = lazy(() => import('./components/Water'))
+
+/**
+ * No WebGL, a lost context or a chunk that would not download. The words, the
+ * mix and the logbook need none of that, so they carry on over plain water and
+ * the map stands in for the coral.
+ */
+class Drained extends Component<{ children: ReactNode }, { dry: boolean }> {
+  state = { dry: false }
+  static getDerivedStateFromError() {
+    return { dry: true }
+  }
+  componentDidCatch() {
+    const s = useGraph.getState()
+    s.say('this browser could not draw the reef. everything still works from the map.')
+    s.openLog('map')
+    useGraph.subscribe((now, prev) => {
+      if (now.diveId && now.diveId !== prev.diveId) now.openLog('map')
+    })
+  }
+  render() {
+    return this.state.dry ? null : this.props.children
+  }
+}
+
+/** Opens the dive in the address bar, if there is one, and takes it back out of the address. */
+async function followLink(): Promise<boolean> {
+  if (!location.hash.startsWith(HASH)) return false
+  const code = location.hash.slice(HASH.length)
+  history.replaceState(null, '', location.pathname + location.search)
+  const { openLink, say } = useGraph.getState()
+  if (await openLink(code)) {
+    say('this is your own copy. nothing you do here changes theirs.')
+    return true
+  }
+  say('that link is damaged, or was cut short on the way here.')
+  return false
+}
+
+let arrived = false
+
+function useArrival() {
+  useEffect(() => {
+    const onHash = () => void followLink()
+    window.addEventListener('hashchange', onHash)
+    // strict mode mounts twice, and the first mount already used up the link
+    if (!arrived) {
+      arrived = true
+      void followLink().then((linked) => {
+        const id = currentDive()
+        if (!linked && id && !useGraph.getState().brief) useGraph.getState().reopen(id)
+      })
+    }
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+}
 
 export default function App() {
-  const select = useGraph((s) => s.select)
-  const cell = useCell()
-
+  useArrival()
   return (
     <>
-      <div
-        className={'water' + (cell.pixelated ? ' is-pixelated' : '')}
-        style={{ width: cell.width, height: cell.height }}
-      >
-      <Canvas
-        camera={{ position: [0, 3.5, 22], fov: 46 }}
-        dpr={cell.dpr}
-        // ACES desaturates the cyans this palette is built on, so Neutral it is
-        gl={{
-          // the composer draws into its own buffers, so this would only smooth a
-          // full-screen triangle
-          antialias: false,
-          powerPreference: 'high-performance',
-          toneMapping: THREE.NeutralToneMapping,
-          toneMappingExposure: 1.05,
-        }}
-        onPointerMissed={() => select(null)}
-        // right-drag still pans, and on touch a long-press adds to the mix;
-        // what goes is the browser menu that would otherwise cover the reef
-        onContextMenu={(e) => e.preventDefault()}
-      >
-        <Scene cell={cell} />
-      </Canvas>
-      </div>
+      <Drained>
+        <Suspense fallback={null}>
+          <Water />
+        </Suspense>
+      </Drained>
       <Hud />
       <Grain />
     </>

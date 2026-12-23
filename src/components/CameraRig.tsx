@@ -14,6 +14,8 @@ type Goal = { center: THREE.Vector3; distance: number; until: number }
 
 const EASE_MS = 2200
 
+const still = window.matchMedia('(prefers-reduced-motion: reduce)')
+
 /**
  * The camera goes where the thinking is, then lets go.
  *
@@ -53,7 +55,7 @@ export function CameraRig() {
     const { nodes, fusions } = useGraph.getState()
     const ids = Object.keys(nodes)
     if (ids.length === 0) {
-      goal.current = { center: new THREE.Vector3(0, 6, 0), distance: 13.75 * portrait, until: performance.now() + EASE_MS }
+      goal.current = { center: new THREE.Vector3(0, 4.1, 0), distance: 13.75 * portrait, until: performance.now() + EASE_MS }
       return
     }
     aim([...ids.map((id) => worldPosition(nodes, id)), ...fusions.map((f) => f.position)], 4, 12)
@@ -90,23 +92,28 @@ export function CameraRig() {
 
   // the panels cover part of the water, so the middle of the picture is moved to
   // the middle of what is still showing rather than the middle of the screen
-  const shift = useRef({ x: 0, y: 0 })
+  const shift = useRef({ x: 0, y: 0, wantX: 0, wantY: 0, tick: 0 })
   useFrame((_, delta) => {
-    const narrow = size.width <= 680
-    const rect = (s: string) => document.querySelector(s)?.getBoundingClientRect()
-    let x = 0
-    let y = 0
-    if (narrow) {
-      const top = rect('.hud__top')?.bottom ?? 0
-      const bottom = rect('.hud__dock')?.top ?? size.height
-      if (bottom > top) y = size.height / 2 - (top + bottom) / 2
-    } else if (logOpen) {
-      x = 200
-    }
-    const k = 1 - Math.exp(-delta * 5)
     const s = shift.current
-    s.x += (x - s.x) * k
-    s.y += (y - s.y) * k
+    // asking where the panels are costs a layout, and they do not move often
+    if (s.tick++ % 12 === 0) {
+      const rect = (q: string) => document.querySelector(q)?.getBoundingClientRect()
+      if (size.width <= 680) {
+        const top = rect('.hud__top')?.bottom ?? 0
+        const bottom = logOpen ? size.height : (rect('.hud__dock')?.top ?? size.height)
+        s.wantX = 0
+        s.wantY = bottom > top ? size.height / 2 - (top + bottom) / 2 : 0
+      } else {
+        // only the concept card is tall enough to stand in front of anything
+        const left = rect('.detail.is-concept')?.right ?? 0
+        const right = rect('.log')?.left ?? size.width
+        s.wantX = size.width / 2 - (left + right) / 2
+        s.wantY = 0
+      }
+    }
+    const k = still.matches ? 1 : 1 - Math.exp(-delta * 5)
+    s.x += (s.wantX - s.x) * k
+    s.y += (s.wantY - s.y) * k
     if (Math.abs(s.x) < 0.5 && Math.abs(s.y) < 0.5) {
       if (camera.view?.enabled) camera.clearViewOffset()
     } else {
@@ -120,7 +127,7 @@ export function CameraRig() {
       return
     }
     // time-based, so a slow phone arrives at the same moment as a fast laptop
-    const ease = 1 - Math.exp(-Math.min(delta, 0.1) * 2.6)
+    const ease = still.matches ? 1 : 1 - Math.exp(-Math.min(delta, 0.1) * 2.6)
     controls.target.lerp(g.center, ease)
     offset.copy(camera.position).sub(controls.target)
     offset.setLength(THREE.MathUtils.lerp(offset.length(), g.distance, ease))

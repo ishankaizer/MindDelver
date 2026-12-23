@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { FACETS } from '../lib/facets'
 import { labels, type LabelEntry } from '../lib/labels'
 import { createRimMaterial } from '../lib/rim'
+import { useNodeGestures } from '../lib/useNodeGestures'
+import { usePointerCoarse } from '../lib/usePointerCoarse'
 import { useGraph, type IdeaNode } from '../store/useGraph'
 
 export function blobRadius(depth: number) {
@@ -24,7 +26,13 @@ const MIX_GOLD = new THREE.Color('#FFD86B')
 export function Blob({ node }: { node: IdeaNode }) {
   const grow = useGraph((s) => s.grow)
   const select = useGraph((s) => s.select)
-  const toggleMix = useGraph((s) => s.toggleMix)
+  const gestures = useNodeGestures(
+    node.id,
+    useCallback(() => {
+      select(node.id)
+      void grow(node.id)
+    }, [node.id, select, grow]),
+  )
   const selected = useGraph((s) => s.selectedId === node.id)
   const inMix = useGraph((s) => s.mixIds.includes(node.id))
 
@@ -46,6 +54,7 @@ export function Blob({ node }: { node: IdeaNode }) {
     return false
   })
 
+  const coarse = usePointerCoarse()
   const [hovered, setHovered] = useState(false)
   const shellRef = useRef<THREE.Group>(null)
   const meshRef = useRef<THREE.Mesh>(null)
@@ -110,7 +119,7 @@ export function Blob({ node }: { node: IdeaNode }) {
     if (labelRef.current) {
       mesh.getWorldPosition(world)
       const dist = world.distanceTo(camera.position)
-      const near = THREE.MathUtils.clamp(1 - (dist - 12) / 32, 0.14, 1)
+      const near = THREE.MathUtils.clamp(1 - (dist - 14) / 40, 0.6, 1)
 
       const entry = entryRef.current
       entry.el = labelRef.current
@@ -141,35 +150,28 @@ export function Blob({ node }: { node: IdeaNode }) {
 
   return (
     <group>
-      <group ref={shellRef} scale={0}>
-        <mesh
-          ref={meshRef}
-          onPointerOver={(e) => {
-            e.stopPropagation()
-            setHovered(true)
-            document.body.style.cursor = 'pointer'
-          }}
-          onPointerOut={() => {
-            setHovered(false)
-            document.body.style.cursor = 'auto'
-          }}
-          onClick={(e) => {
-            e.stopPropagation()
-            if (e.shiftKey) {
-              toggleMix(node.id)
-              return
-            }
-            select(node.id)
-            if (!node.grown) void grow(node.id)
-          }}
-          // a second way into the mix, because shift-click is a control nobody
-          // discovers on their own
-          onContextMenu={(e) => {
-            e.stopPropagation()
-            e.nativeEvent.preventDefault()
-            toggleMix(node.id)
-          }}
-        >
+      <group
+        ref={shellRef}
+        scale={0}
+        onPointerOver={(e) => {
+          e.stopPropagation()
+          setHovered(true)
+          document.body.style.cursor = 'pointer'
+        }}
+        onPointerOut={() => {
+          setHovered(false)
+          document.body.style.cursor = 'auto'
+        }}
+        {...gestures}
+      >
+        {/* a fingertip is not a cursor, so on touch there is more to hit than there is to see */}
+        {coarse ? (
+          <mesh>
+            <sphereGeometry args={[radius * 2, 10, 8]} />
+            <meshBasicMaterial colorWrite={false} depthWrite={false} transparent opacity={0} />
+          </mesh>
+        ) : null}
+        <mesh ref={meshRef}>
           <sphereGeometry args={[radius, 32, 24]} />
           <meshPhysicalMaterial
             color={color}

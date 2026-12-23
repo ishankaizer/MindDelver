@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, Line } from '@react-three/drei'
 import * as THREE from 'three'
 import type { Cell } from '../lib/cell'
 import { labels, type LabelEntry } from '../lib/labels'
 import { createRimMaterial } from '../lib/rim'
+import { useNodeGestures } from '../lib/useNodeGestures'
 import { mixItem, useGraph, type FusionBlob } from '../store/useGraph'
 
 const GOLD = '#FFD86B'
@@ -41,7 +42,10 @@ function Fusion({ blob, width }: { blob: FusionBlob; width: number }) {
   const nodes = useGraph((s) => s.nodes)
   const fusions = useGraph((s) => s.fusions)
   const select = useGraph((s) => s.select)
-  const toggleMix = useGraph((s) => s.toggleMix)
+  const gestures = useNodeGestures(
+    blob.id,
+    useCallback(() => select(blob.id), [blob.id, select]),
+  )
   const selected = useGraph((s) => s.selectedId === blob.id)
   const inMix = useGraph((s) => s.mixIds.includes(blob.id))
   const coreRef = useRef<THREE.Group>(null)
@@ -100,16 +104,7 @@ function Fusion({ blob, width }: { blob: FusionBlob; width: number }) {
       <group position={blob.position}>
         <group ref={coreRef} scale={0}>
           <mesh
-            onClick={(e) => {
-              e.stopPropagation()
-              if (e.shiftKey) toggleMix(blob.id)
-              else select(blob.id)
-            }}
-            onContextMenu={(e) => {
-              e.stopPropagation()
-              e.nativeEvent.preventDefault()
-              toggleMix(blob.id)
-            }}
+            {...gestures}
             onPointerOver={(e) => {
               e.stopPropagation()
               document.body.style.cursor = 'pointer'

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { CLEAR, THICK } from '../lib/sea'
 import type { Atlas } from '../lib/atlas'
 
 /**
@@ -97,6 +98,11 @@ const FRAG = /* glsl */ `
     // honestly they would dissolve into the water at the distance they sit,
     // and the point of them is to be darker than it
     fogFactor *= mix(1.0, uSilhouetteFog, vFlat);
+    // once there is a coral to look at, whatever stands as tall as it does goes
+    // hazy whatever its distance. A near rock is a flat grey wall otherwise
+    float busy = smoothstep(${CLEAR.toFixed(4)}, ${THICK.toFixed(4)}, fogDensity);
+    float level = smoothstep(-8.5, -3.0, vHeight) * (1.0 - vFlat);
+    fogFactor = max(fogFactor, busy * level * 0.9);
     col = mix(col, fogColor, clamp(fogFactor, 0.0, 1.0));
 
     gl_FragColor = vec4(col, 1.0);

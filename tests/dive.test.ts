@@ -194,6 +194,18 @@ describe('keeping a dive', () => {
     expect(Object.keys(S().nodes)).toHaveLength(Object.keys(nodes).length + 1)
   })
 
+  it('opens the same link to the same copy, with what was done to it since', async () => {
+    const code = await encodeDive(await build())
+    await S().openLink(code)
+    const id = S().diveId
+    S().plantFrom('saddle')
+    const grown = Object.keys(S().nodes).length
+    S().surface()
+    await S().openLink(code)
+    expect(S().diveId).toBe(id)
+    expect(Object.keys(S().nodes)).toHaveLength(grown)
+  })
+
   it('does not trust a link', async () => {
     const packed = packDive(await build())
     packed.r[0].link = 'javascript:alert(1)'

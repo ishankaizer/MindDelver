@@ -6,7 +6,7 @@ import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
 import { deconflictLabels } from '../lib/labels'
 import { createRimMaterial } from '../lib/rim'
-import { SEA, rng } from '../lib/sea'
+import { CLEAR, SEA, THICK, rng } from '../lib/sea'
 import { develop } from '../lib/shutter'
 import type { Cell } from '../lib/cell'
 import { PIXEL_GRADES, SEED_ID, useGraph } from '../store/useGraph'
@@ -203,8 +203,6 @@ const NO_IDS: string[] = []
  * simply thickens with the size of the coral, and since the coral is the one
  * thing that ignores the fog, everything that is not an idea sinks into blue.
  */
-const CLEAR = 0.01
-const THICK = 0.021
 
 function Hush() {
   const count = useGraph((s) => Object.keys(s.nodes).length)

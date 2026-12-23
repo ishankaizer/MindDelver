@@ -1,4 +1,8 @@
-# Bhulandar
+# Divien
+
+*Called Bhulandar until December 2026, and the repo is still MindDelver. The name
+in the interface is Divien. The old name survives in localStorage keys
+(`bhulandar.*`) on purpose: renaming those would forget people's settings.*
 
 A 3D spatial brainstorming tool. You plant a brief, it branches into a coral
 sculpture of everything the words in that brief can mean, and you pull branches
@@ -28,10 +32,13 @@ a failure. Six nodes that disagree with each other is a success.
 2. **Sprawl.** Each term branches in 3D across six facets (below).
 3. **Fuse.** Add two or three nodes to "the mix" and combine them. This is
    explicitly Little Alchemy logic: two things crossed give a third thing.
-4. **Harvest.** Pull image references for what you landed on. **Not built yet.**
-   This is the only stage that needs a scraper, and it is the last stage, not
-   the first. The project started life as a request for a Pinterest / Google
-   Images scraper, and that framing is misleading: the scraper is a footnote.
+   A result is an ingredient: a concept can go straight back into the mix.
+4. **Harvest.** Pull image references for what you landed on. Lives in the
+   logbook's references tab and asks two open archives (Openverse and Wikimedia
+   Commons) that answer a browser directly, with no key, and credit every maker.
+   The project started life as a request for a Pinterest / Google Images
+   scraper. Neither can be read from a browser, so those are links that open
+   already searched instead.
 
 ## The six facets
 
@@ -60,6 +67,7 @@ npm install
 npm run dev      # port 5180, Vite falls through to 5181 if a stale process holds it
 npm run build    # tsc -b && vite build
 npm run preview
+npm test         # vitest: brain, moves, store, saving, links
 ```
 
 No API key is needed for anything except the optional LLM upgrade to fusion.
@@ -74,12 +82,18 @@ the mix is reachable three ways.
 | key | does |
 |---|---|
 | `enter` | branch out from the selected node |
-| `m` | add selected to the mix (also shift-click, also right-click) |
+| arrows | walk the coral: sideways through siblings, up is outward, down is back |
+| `m` | add selected to the mix (also shift-click, right-click, or hold on touch) |
 | `c` | combine what is in the mix |
 | `x` | clear the mix |
+| `del` | prune the branch, or let go of the concept |
+| `z` | undo that |
+| `f` | frame the whole coral |
+| `l` | logbook: concepts, references, map |
+| `r` | find pictures of what is selected |
 | `p` | cycle pixel grade (`pixel` / `soft` / `clean`, stored in localStorage) |
-| `n` | new brief |
-| `esc` | deselect |
+| `n` | new brief (the current one is already saved) |
+| `esc` | step back out: guide, logbook, selection |
 | `?` | the full guide |
 
 Drag to swim. **Hovering a sphere is how you read an unlabelled node**, which is
@@ -96,11 +110,10 @@ assumed a mouse and a wide screen:
 - One finger drags to orbit, two fingers pinch to dolly, matching
   `OrbitControls`' `touches` config set explicitly in `Scene.tsx` (`ONE:
   ROTATE, TWO: DOLLY_PAN`) rather than relying on its defaults.
-- A held press fires `onContextMenu` on mobile browsers same as a
-  right-click does on desktop, so it still adds to the mix as a secondary
-  path; the primary path on touch is the detail card's button, since
-  there is no shift key.
-- `usePointerCoarse()` in `Guide.tsx` (`matchMedia('(pointer: coarse)')`)
+- A held press adds to the mix through a timer in `lib/useNodeGestures.ts`.
+  It used to lean on `onContextMenu`, which iOS never sends (see lessons).
+- On touch every node has an invisible hit sphere twice its size.
+- `usePointerCoarse()` in `lib/usePointerCoarse.ts` (`matchMedia('(pointer: coarse)')`)
   swaps the guide's and control bar's copy from "shift-click" / "hover" /
   "right-click" to "hold" / "tap" / touch-only rows, since none of the
   mouse-only verbs exist on a phone.
@@ -133,13 +146,13 @@ now shows up in a mobile or desktop browser, launches `display: standalone`
 `theme_color`.
 
 The service worker caches the app shell only - it does not try to make
-growth work offline. Bhulandar's whole "brain" is a live word lookup
+growth work offline. Divien's whole "brain" is a live word lookup
 (Datamuse, optionally an LLM upgrade), so caching that would mean answering
 every offline session with the same stale six branches, which defeats the
 point of the tool. `sw.js` explicitly skips any cross-origin request, so
 `api.datamuse.com` and a pasted LLM key's endpoint always go live; only
-same-origin GETs (the built JS/CSS/HTML/icons) get cached, stale-while-
-revalidate style, so a repeat visit or a flaky connection still opens the
+same-origin GETs (the built JS/CSS/HTML/icons) get cached, network first with
+the cache as the fallback, so a repeat visit or a flaky connection still opens the
 reef instead of a blank tab.
 
 The icons themselves (`public/icons/*.png`, `public/favicon.png`) are the
@@ -171,6 +184,12 @@ Vite + React + TypeScript, react-three-fiber + drei, zustand, framer-motion,
 - `src/lib/senses.ts` turns dictionary glosses into readable node labels and
   picks senses that are **far apart**, including a figurative one.
 - `src/lib/brain.ts` is the orchestrator: `sprout()`, `fuse()`, `seedTerms()`.
+  A facet that comes back empty is topped up from a looser question, and a
+  phrase nobody has heard of is asked about again by its head word.
+- `src/lib/provoke.ts` turns a mix into three "moves": forcing sentences such as
+  "make the trophy out of X, let Y decide where it wears through". This is what
+  makes combining worth doing **without a model key**. Deterministic per roll.
+- `src/lib/sources/images.ts` the two picture archives, dealt alternately.
 - `src/lib/brainData.ts` holds a small curated `BRAIN` / `FUSIONS` prior that
   seeds the first few children when a term happens to be covered.
 - `src/lib/sources/llm.ts` is **optional**. Ishan has no Anthropic API key, only
@@ -189,6 +208,28 @@ Vite + React + TypeScript, react-three-fiber + drei, zustand, framer-motion,
 central seed, springy sway, the camera orbits one sculpture. This was picked
 over a free-floating constellation and over flat depth planes. **Do not redesign
 it without asking.**
+
+### Keeping things
+
+- `src/lib/dive.ts` packs a dive to JSON and back. Only what cannot be worked
+  out again is stored: a node's length, radius, bend and sway all come from its
+  id and depth, so `dir` is the only geometry kept. **`nodeBody()` is therefore a
+  save format.** Change its maths and every saved coral changes shape.
+- `useGraph.ts` saves half a second after any change and again when the page is
+  hidden. Every dive goes on the shelf on the landing page (newest 60).
+- A share link is the packed dive, deflated, in the URL **fragment**, so it never
+  reaches a server. `unpackDive` trusts none of it: ids, facets and addresses are
+  validated because somebody else may have written the link.
+- `src/lib/keep.ts` link, markdown notes, and the postcard PNG.
+
+### The interface
+
+- `src/components/hud/` one file per panel. `Log.tsx` is the logbook; its map tab
+  (`Outline.tsx`) is the whole coral as a keyboard and screen-reader tree, and is
+  what is left when a browser has no WebGL.
+- `src/components/CameraRig.tsx` frames what you just opened, not everything, and
+  drops the move the instant a hand touches the controls.
+- `src/lib/sound.ts` synthesised, off until asked for. Six facets, six notes.
 
 ### The reef (the world it grows in)
 
@@ -209,6 +250,8 @@ it without asking.**
 - `src/components/Atmosphere.tsx` backdrop sphere, god rays, lit ceiling, and
   the near-field shaft planes.
 - `src/components/PixelPass.tsx` the pixel pass, last in the composer.
+- `src/lib/cell.ts` sizes the canvas so that one drawn pixel **is** one cell of
+  the grid, and CSS scales it up. See lessons.
 
 Composer chain order is **Bloom, ToneMapping, Vignette, then the pixel pass
 last.** The composer forces `NoToneMapping` on the renderer, so without the
@@ -261,7 +304,7 @@ Each of these cost real time at least once.
 - **Everything standing on the sand is one draw call.** The cost of this scene
   is draw calls and per-frame CPU work, not triangles. `ReefField`'s vertex
   shader does the billboarding, swaying and fogging from per-instance attributes
-  uploaded once, leaving the clock as the only per-frame uniform. A
+  uploaded once, leaving two floats per frame: the clock and the camera's focus. A
   mesh-per-sprite scene will not carry this reef. **Do not go back to one.**
 - Billboard **around Y only**. Facing the camera fully tips the sprites as the
   camera rises and the reef looks like it is falling over.
@@ -275,6 +318,34 @@ Each of these cost real time at least once.
 - **Placement clumps into thickets.** An even scatter is the one distribution a
   reef never has: it reads as a lawn. The gaps are what make density feel placed.
 - Fish sizes are judged against the coral sculpture, not against a real fish.
+
+**Performance**
+
+- **Draw at one pixel per cell, never at full resolution.** The pass used to
+  render every device pixel and throw away 24 in 25. Symptom: about 4 fps under
+  the software renderer. Same renderer, bigger window, afterwards: about 26.
+- A cell must be a whole number of device pixels and the canvas a whole number of
+  cells. Miss either and the dither checkerboard comes out striped.
+
+**Traps**
+
+- **A media query adds no specificity.** The mobile block sat above `.detail` and
+  `.mix`, so their desktop `position: absolute` won. Symptom: on a phone the card
+  and the mix tray sat on top of each other as soon as a node was selected. The
+  mobile block has to stay below everything it overrides.
+- **`<primitive dispose={null}>` writes null over the object's own `dispose`.**
+  Symptom: `effect.dispose is not a function` on unmount, and the whole reef gone.
+- **iOS never fires `contextmenu` on a long press.** Android does. Time it by hand,
+  and ignore the event from touch or Android toggles twice.
+- **A swallowed network error must not be cached as an answer.** Symptom: one
+  dropped request and a word had "no meanings" for the rest of the session.
+- Growth is async and node ids restart with every brief, so anything that awaits
+  has to check `diveId` before it writes, or it grafts onto the next coral.
+- The drawing buffer is gone once a frame is shown. A picture has to be taken
+  inside the frame, after the composer (`lib/shutter.ts`).
+- When testing against the dev server, `import('/src/store/useGraph.ts')` gives a
+  **second copy** of the store after any hot reload, because the live one has a
+  `?t=` suffix. Look the real URL up in `performance.getEntriesByType('resource')`.
 
 **Labels** (solved 2026-09-16, do not undo)
 
@@ -312,14 +383,18 @@ Each of these cost real time at least once.
 
 ## Not built yet
 
-- **Harvest / image scraping.** The final stage of the loop.
 - **The mushroom theme.** The second growth theme, after underwater.
 
 ## Known open questions
 
-- The reef is now dense and colourful enough to compete with the concept tree
-  for attention, and at some camera angles a distance-band sprite swings past as
-  a large grey wall. Options if it becomes a problem: desaturate the outer bands,
-  drop thicket density near the centre while keeping it high further out, or lift
-  the limb material's brightness so the ideas stay the loudest thing on screen.
-  Raised 2026-09-18, not yet decided.
+- Should the opening of the app wait for less? The words, the mix and the logbook
+  still share a bundle with three.js (about 290 kB gzipped) because the store
+  keeps directions as `THREE.Vector3`. Swapping that for a plain vector would let
+  the landing page appear well before the reef. Raised 2026-12-23.
+- Share links grow with the coral. A big one can pass 8000 characters, which some
+  chat apps cut. Fixing that needs somewhere to store dives, which means a server.
+  Raised 2026-12-23, not decided.
+
+Settled: *the reef competes with the coral for attention* (raised 2026-09-18). The
+water thickens as the coral grows, the coral ignores the fog, tall things go hazy,
+and anything between the camera and the coral comes apart into dither.

@@ -126,7 +126,10 @@ class PixelEffect extends Effect {
 
 export function Pixelate(props: PixelOptions) {
   const effect = useMemo(() => new PixelEffect(), [])
-  useEffect(() => () => effect.dispose(), [effect])
+  // through the class, because `dispose={null}` below does more than ask fiber to
+  // keep its hands off: it writes null over the method on this instance, and
+  // calling that on unmount took the whole reef down with it
+  useEffect(() => () => PixelEffect.prototype.dispose.call(effect), [effect])
   // uniforms, not a rebuilt effect: swapping the instance would make the
   // composer tear down and re-link the whole pass on every grade change
   effect.set(props)

@@ -1,11 +1,11 @@
-// Bhulandar's whole "brain" is a live word lookup (Datamuse, optionally an
+// Divien's whole "brain" is a live word lookup (Datamuse, optionally an
 // LLM), so this service worker does not try to make the app work fully
 // offline - that would mean caching growth results, which would make the
 // tool answer the same six branches every time. Its job is narrower: cache
 // the app shell (the built JS/CSS/HTML/icons) so a repeat visit, or a
 // flaky connection, still opens the reef instead of a blank tab, and so the
 // browser considers the app installable in the first place.
-const CACHE = 'bhulandar-shell-v1'
+const CACHE = 'divien-shell-v1'
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
@@ -32,10 +32,17 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        const copy = res.clone()
-        caches.open(CACHE).then((cache) => cache.put(req, copy))
+        // an error page kept as the shell would outlive the error
+        if (res.ok) {
+          const copy = res.clone()
+          caches.open(CACHE).then((cache) => cache.put(req, copy))
+        }
         return res
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('/'))),
+      .catch(() => caches.match(req).then((cached) => {
+        // the page stands in for a page, never for a missing script
+        if (cached || req.mode !== 'navigate') return cached || Response.error()
+        return caches.match('/')
+      })),
   )
 })

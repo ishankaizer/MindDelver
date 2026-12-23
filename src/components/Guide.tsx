@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { usePointerCoarse } from '../lib/usePointerCoarse'
+import { setSound } from '../lib/sound'
 import { PIXEL_GRADES, useGraph } from '../store/useGraph'
 
 function Key({ children }: { children: React.ReactNode }) {
@@ -7,25 +9,6 @@ function Key({ children }: { children: React.ReactNode }) {
 }
 
 type Row = { keys: React.ReactNode[]; text: string }
-
-/**
- * A phone has no hover, no shift key and no right-click, so the guide reads
- * differently there: tapping a node already selects it (which is how a
- * label gets read), and the mix and branch verbs live as buttons on the
- * detail card instead of a modifier held down with a mouse.
- */
-export function usePointerCoarse() {
-  const [coarse, setCoarse] = useState(
-    () => window.matchMedia('(pointer: coarse)').matches,
-  )
-  useEffect(() => {
-    const mq = window.matchMedia('(pointer: coarse)')
-    const onChange = () => setCoarse(mq.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return coarse
-}
 
 function sections(coarse: boolean): { title: string; note?: string; rows: Row[] }[] {
   return [
@@ -35,12 +18,15 @@ function sections(coarse: boolean): { title: string; note?: string; rows: Row[] 
         ? [
             { keys: ['drag'], text: 'one finger swims around the reef' },
             { keys: ['pinch'], text: 'closer, or further out' },
-            { keys: ['tap empty water'], text: 'let go of whatever is selected' },
+            { keys: ['whole coral'], text: 'step back and see all of it' },
+            { keys: ['tap water'], text: 'let go of whatever is selected' },
           ]
         : [
             { keys: ['drag'], text: 'swim around the reef' },
             { keys: ['scroll'], text: 'closer, or further out' },
             { keys: ['right-drag'], text: 'slide the view sideways' },
+            { keys: ['f'], text: 'step back and see the whole coral' },
+            { keys: ['arrows'], text: 'walk from idea to idea' },
             { keys: ['esc'], text: 'let go of whatever is selected' },
           ],
     },
@@ -51,16 +37,19 @@ function sections(coarse: boolean): { title: string; note?: string; rows: Row[] 
         ? [
             { keys: ['tap'], text: 'select a node and branch it out' },
             { keys: ['branch out'], text: 'the same, from the card at the bottom' },
+            { keys: ['prune'], text: 'cut a branch off. undo puts it back' },
           ]
         : [
             { keys: ['hover'], text: 'read a node that has no label yet' },
             { keys: ['click'], text: 'select it, and branch it out' },
             { keys: ['enter'], text: 'branch out whatever is selected' },
+            { keys: ['del'], text: 'prune it, and everything under it' },
+            { keys: ['z'], text: 'undo a prune' },
           ],
     },
     {
       title: 'combining',
-      note: 'the mix is where two or three branches get crossed into one concept. pick things that do not obviously belong together.',
+      note: 'the mix is where two or three branches get crossed into one concept. pick things that do not obviously belong together. a concept can go back in the mix.',
       rows: coarse
         ? [
             { keys: ['add to mix'], text: 'on the card, after selecting a node' },
@@ -77,13 +66,17 @@ function sections(coarse: boolean): { title: string; note?: string; rows: Row[] 
           ],
     },
     {
-      title: 'the look',
+      title: 'keeping',
+      note: 'every dive saves itself in this browser. the logbook has your concepts, picture references, and the whole coral as a list.',
       rows: coarse
         ? [
-            { keys: ['grade button'], text: 'pixel grade: pixel, soft, clean' },
-            { keys: ['new brief'], text: 'start over' },
+            { keys: ['logbook'], text: 'concepts, references, map' },
+            { keys: ['copy link'], text: 'in the logbook, to send a dive to someone' },
+            { keys: ['pixel'], text: 'how pixelated the water is' },
           ]
         : [
+            { keys: ['l'], text: 'open the logbook' },
+            { keys: ['r'], text: 'find pictures of what is selected' },
             { keys: ['p'], text: 'pixel grade: pixel, soft, clean' },
             { keys: ['n'], text: 'start a new brief' },
             { keys: ['?'], text: 'open and close this' },
@@ -97,6 +90,15 @@ export function Guide() {
   const setOpen = useGraph((s) => s.setGuideOpen)
   const coarse = usePointerCoarse()
   const SECTIONS = sections(coarse)
+  const close = useRef<HTMLButtonElement>(null)
+
+  // focus goes in with it and comes back out to wherever it was
+  useEffect(() => {
+    if (!open) return
+    const before = document.activeElement as HTMLElement | null
+    close.current?.focus({ preventScroll: true })
+    return () => before?.focus?.({ preventScroll: true })
+  }, [open])
 
   return (
     <AnimatePresence>
@@ -112,7 +114,12 @@ export function Guide() {
           <motion.div
             className="guide__panel"
             role="dialog"
+            aria-modal="true"
             aria-label="controls"
+            onKeyDown={(e) => {
+              // the close button is the only stop in here, so tab has nowhere to go
+              if (e.key === 'Tab') e.preventDefault()
+            }}
             initial={{ opacity: 0, y: 18, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.99 }}
@@ -121,14 +128,14 @@ export function Guide() {
           >
             <header className="guide__head">
               <h2>how to dive</h2>
-              <button onClick={() => setOpen(false)} aria-label="close controls">
+              <button ref={close} onClick={() => setOpen(false)}>
                 close
               </button>
             </header>
 
             <p className="guide__lede">
-              plant a brief, let it branch, then pull unrelated branches together. the
-              breadth is the tool. the mix is the payoff.
+              plant a brief, let it branch, then cross branches that have no business
+              together. the breadth is the tool. the mix is the payoff.
             </p>
 
             <div className="guide__grid">
@@ -167,7 +174,9 @@ export function ControlBar() {
   const setOpen = useGraph((s) => s.setGuideOpen)
   const grade = useGraph((s) => s.pixelGrade)
   const setGrade = useGraph((s) => s.setPixelGrade)
+  const showAll = useGraph((s) => s.showAll)
   const coarse = usePointerCoarse()
+  const [sound, setOn] = useState(false)
 
   return (
     <div className="controlbar">
@@ -192,6 +201,19 @@ export function ControlBar() {
         <Key>drag</Key> swim
       </span>
       <span className="controlbar__sep" />
+      <button className="controlbar__more" onClick={showAll}>
+        whole coral <Key>f</Key>
+      </button>
+      <button
+        className="controlbar__grade"
+        aria-pressed={sound}
+        onClick={() => {
+          setSound(!sound)
+          setOn(!sound)
+        }}
+      >
+        {sound ? 'sound on' : 'sound off'}
+      </button>
       <button
         className="controlbar__grade"
         onClick={() => setGrade((grade + 1) % PIXEL_GRADES.length)}

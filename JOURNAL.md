@@ -10,6 +10,45 @@ you did.
 
 ---
 
+## 2026-12-23 (eighth session): as far as it goes
+
+The brief was to take it as far as it can go. Reading the whole thing first, the
+look was well ahead of the tool: it was beautiful, and then the payoff of the loop
+was a list of nouns that vanished on reload. So the work went into making the loop
+finish, and left every decided thing (coral, six facets, pixel art, controls,
+label rules) alone.
+
+**What changed**
+- **Combining is worth doing without a key.** New "moves" (`provoke.ts`), a place
+  to write your own take, and concepts that can go back in the mix. Rejected:
+  sentences composed freely from word data. They read like a horoscope. A dozen
+  hand-written forcing moves with slots in them do not.
+- **Harvest exists.** Openverse plus Commons, credited, keepable. Rejected: a
+  scraper, which needs a server and breaks whenever Pinterest changes its markup.
+- **Nothing is lost.** Autosave, a shelf on the landing page, undo for prunes, and
+  share links that hold the whole dive in the URL fragment. Notes and postcard
+  exports from the same place.
+- **A dropped request can be retried**, and no longer looks like an empty answer.
+- **Logbook** with concepts, references and the coral as a searchable list.
+- **Faster.** One drawn pixel per cell. About 4 fps to 26 in software rendering.
+- **The reef steps back** as the coral grows. This settles the open question.
+- **The camera follows the thinking** instead of refitting everything each time.
+- **Phones.** The card and the mix tray no longer overlap, hold works on iPhone,
+  and fingertips get bigger targets.
+- Renamed to Divien in the interface, page title, manifest and social card.
+
+**Checked**: 16 unit tests, plus Chromium runs of keyboard, mouse, touch, reload,
+link, offline, no-WebGL and all three pixel grades, on desktop and phone sizes.
+
+**Not checked**: Datamuse, Openverse and Commons are all unreachable from this
+sandbox, so those were tested against mocked replies. The first thing to do on the
+live site is open references and see that real pictures arrive. iPhone hold was
+tested with emulated touch, not on an iPhone.
+
+**Next**: the mushroom theme, and the two items under open questions.
+
+---
+
 ## 2026-09-18 (seventh session): pushed to master, legend was too tall
 
 Pushed the mobile + PWA work to `origin master` at Ishan's go-ahead (Vercel

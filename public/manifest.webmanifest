@@ -1,6 +1,7 @@
 {
-  "name": "Bhulandar",
-  "short_name": "Bhulandar",
+  "id": "/",
+  "name": "Divien",
+  "short_name": "Divien",
   "description": "Plant a brief, watch it branch into a coral sculpture of everything the words can mean, and pull branches together to find concepts you would not have reached on your own.",
   "start_url": "/",
   "scope": "/",

@@ -260,6 +260,12 @@ function ingredientFor(s: GraphState, id: string): MixInput | null {
 let counter = 0
 const nextId = (prefix = 'n') => `${prefix}${++counter}`
 
+const linkId = (code: string) => {
+  let h = 5381n
+  for (let i = 0; i < code.length; i++) h = BigInt.asUintN(64, h * 33n + BigInt(code.charCodeAt(i)))
+  return `l${h.toString(36)}`
+}
+
 const newDiveId = () => Math.random().toString(36).slice(2, 10)
 
 const RESUME = 'divien.current'
@@ -352,8 +358,10 @@ export const useGraph = create<GraphState>((set, get) => {
     openLink: async (code) => {
       const dive = await decodeDive(code)
       if (!dive) return false
-      // always a copy: opening somebody's link must never write over your own
-      load(newDiveId(), dive)
+      // always a copy: opening somebody's link must never write over your own.
+      // The same link is the same copy though, with whatever you did to it since
+      const id = linkId(code)
+      load(id, unshelve(id) ?? dive)
       return true
     },
 
