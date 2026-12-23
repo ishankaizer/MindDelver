@@ -457,7 +457,10 @@ function scatter(world: World, cast: Cast): Piece[] {
         const centre = centres[Math.floor(rand() * centres.length)]
         const off = rand() * Math.PI * 2
         const reach = Math.sqrt(rand()) * layer.spread
-        const radius = Math.max(layer.inner * 0.8, centre.radius + Math.cos(off) * reach)
+        // the taller it is the further back it stands. The middle belongs to the ideas,
+        // and a grove of bamboo planted in it hides the whole point of the place
+        const room = world.id === 'reef' ? 0 : 7 + height * 1.7
+        const radius = Math.max(layer.inner * 0.8, room, centre.radius + Math.cos(off) * reach)
         const angle = centre.angle + (Math.sin(off) * reach) / Math.max(1, radius)
         x = Math.cos(angle) * radius
         z = Math.sin(angle) * radius

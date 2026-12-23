@@ -102,6 +102,10 @@ const FRAG = /* glsl */ `
     float busy = smoothstep(0.0115, 0.0185, fogDensity);
     float level = smoothstep(-8.5, -3.0, vHeight) * (1.0 - vFlat);
     fogFactor = max(fogFactor, busy * level * 0.9);
+    // and everything behind the ideas gives up some of its colour, or a world
+    // full of round bright things hides the round bright things that matter
+    float behind = smoothstep(uFocus * 0.85, uFocus * 1.5, vFogDepth) * (1.0 - vFlat);
+    fogFactor = max(fogFactor, busy * behind * 0.62);
     col = mix(col, fogColor, clamp(fogFactor, 0.0, 1.0));
 
     gl_FragColor = vec4(col, 1.0);

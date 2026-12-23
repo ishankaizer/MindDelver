@@ -438,7 +438,7 @@ export const WORLDS: World[] = [
     light: { key: '#fff8e0', from: [7, 13, -5], power: 1.7, fill: '#63bdf2', ambient: '#c8e8ff', glow: 0.3 },
     stone: ramp('#4e3c38', '#8a6a48', '#c9b98e', '#f4f0c8'), warm: ramp('#5a9a58', '#8cc460', '#c8e07a', '#f4f0c8'), cloud: ramp('#97dcfb', '#c8f0ff', '#ffffff', '#ffffff'), ink: '#1f3f6b',
     ground: { look: 'cloud', colors: ['#eafaff', '#97dcfb', '#ffffff'], relief: 0 },
-    isles: archipelago(612, 17, 17, 70, -7, 17, [4, 8.5]),
+    isles: archipelago(612, 19, 24, 76, -7, 17, [4, 8.5]),
     layers: [
       { mix: [['meadowgrass', 16], ['daisies', 9], ['fern', 2]], count: 520, inner: 0, outer: 0, clusters: 1, spread: 0, scale: [0.9, 1.5], tint: W, sway: 0.09, on: 'isles' },
       { mix: [['roundtree', 10], ['windmill', 2], ['sheepbush', 5], ['flagpole', 3], ['cottage', 1.6], ['lighthouse', 0.8], ['cherry', 2], ['outcrop', 2]], count: 110, inner: 0, outer: 0, clusters: 1, spread: 0, scale: [0.55, 0.95], tint: W, on: 'isles' },
@@ -472,7 +472,7 @@ export const WORLDS: World[] = [
     ground: { look: 'cloud', colors: ['#ffc28f', '#d97fa8', '#fffbe6'], relief: 0 },
     isles: [],
     layers: [
-      { mix: [['cloud', 9], ['cloudbank', 3]], count: 150, inner: 9, outer: 60, clusters: 30, spread: 9, scale: [0.5, 1.1], tint: W },
+      { mix: [['cloud', 9], ['cloudbank', 3]], count: 150, inner: 20, outer: 66, clusters: 30, spread: 9, scale: [0.5, 1.1], tint: W },
       { mix: [['cloudbank', 9], ['cloudtower', 6]], count: 70, inner: 46, outer: 92, clusters: 18, spread: 13, scale: [0.8, 1.4], tint: '#ffeadc' },
       { mix: [['cloudtower', 9], ['cloudbank', 5]], count: 50, inner: 96, outer: 136, clusters: 11, spread: 20, scale: [1.2, 2.2], tint: '#f0b4b8' },
       { mix: [['cloud', 1]], count: 26, inner: 20, outer: 80, clusters: 12, spread: 9, scale: [0.4, 0.9], tint: W, on: 'air', y: [8, 34] },
@@ -536,7 +536,7 @@ export const WORLDS: World[] = [
     light: { key: '#ff9d4d', from: [2, -12, 4], power: 2.1, fill: '#a97bf0', ambient: '#9a70b8', glow: 0.6 },
     stone: ramp('#2b2350', '#41305e', '#8a68a4', '#e8d0e0'), warm: ramp('#41305e', '#5e4684', '#b896c0', '#e8d0e0'), cloud: ramp('#41237a', '#6a2f94', '#a03a8e', '#ffd98a'), ink: '#070412',
     ground: null,
-    isles: archipelago(99, 26, 16, 78, -10, 26, [2.4, 6]),
+    isles: archipelago(99, 26, 21, 80, -10, 26, [2.4, 6]),
     layers: [
       { mix: [['spikemoss', 9], ['pebble', 5], ['starfruit', 3]], count: 330, inner: 0, outer: 0, clusters: 1, spread: 0, scale: [0.8, 1.3], tint: W, on: 'isles' },
       { mix: [['monolith', 3], ['door', 4], ['clock', 3], ['column', 3], ['deadtree', 4], ['streetlamp', 3], ['chair', 3], ['eyestalk', 4], ['crystal', 6], ['cottage', 1], ['lighthouse', 0.6], ['handup', 1.5]], count: 105, inner: 0, outer: 0, clusters: 1, spread: 0, scale: [0.6, 1], tint: W, on: 'isles' },
@@ -664,6 +664,12 @@ export const WORLDS: World[] = [
 const BY_ID = new Map(WORLDS.map((w) => [w.id, w]))
 export const isWorld = (id: unknown): id is WorldId => typeof id === 'string' && BY_ID.has(id as WorldId)
 export const worldOf = (id: WorldId): World => BY_ID.get(id) ?? WORLDS[0]
+
+/** Whether the sky here is pale, which decides if ink or light is what shows up against it. */
+export const isBright = (w: World) => {
+  const n = parseInt(w.fog.color.slice(1), 16)
+  return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) > 128
+}
 
 /** Nothing grows below this, so an idea cannot end up under the floor. */
 export const lowestIdea = (w: World) => (w.ground && w.ground.look !== 'cloud' ? FLOOR_Y + 3 : -9)

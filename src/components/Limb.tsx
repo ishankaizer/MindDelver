@@ -5,7 +5,7 @@ import { SEED_ID, useGraph } from '../store/useGraph'
 import { FORMS, limbCurve } from '../lib/forms'
 import { quaternionTo, taperedTubeGeometry } from '../lib/growth'
 import { FACETS } from '../lib/facets'
-import { worldOf } from '../lib/worlds'
+import { isBright, worldOf } from '../lib/worlds'
 import { Blob } from './Blob'
 
 const easeOutBack = (x: number) => {
@@ -43,7 +43,9 @@ export function Limb({ id }: { id: string }) {
   const tipRef = useRef<THREE.Group>(null)
   const growRef = useRef(0)
 
-  const { limb, thick } = useGraph((s) => FORMS[worldOf(s.world).form])
+  const place = worldOf(useGraph((s) => s.world))
+  const { limb, thick } = FORMS[place.form]
+  const root = isBright(place) ? place.ink : SEED_COLOR
 
   const geometry = useMemo(() => {
     if (!node) return null
@@ -69,10 +71,12 @@ export function Limb({ id }: { id: string }) {
     const m = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.66,
+      // ideas ignore the weather, branch and all, or on a bright world the haze
+      // eats the branches and leaves a cloud of loose beads
+      fog: false,
       metalness: 0.0,
       envMapIntensity: 0.75,
       // the coral is the one thing the water never swallows
-      fog: false,
     })
     m.defines = { USE_UV: '' }
     const uniforms = {
@@ -104,11 +108,11 @@ export function Limb({ id }: { id: string }) {
       uFrom: { value: THREE.Color }
       uTo: { value: THREE.Color }
     }
-    uniforms.uFrom.value.set(parentFacet ? FACETS[parentFacet].color : SEED_COLOR)
+    uniforms.uFrom.value.set(parentFacet ? FACETS[parentFacet].color : root)
     uniforms.uTo.value.set(FACETS[node.facet].color)
     material.emissive.set(FACETS[node.facet].color)
     material.emissiveIntensity = 0.12
-  }, [material, parentFacet, node?.facet])
+  }, [material, parentFacet, node?.facet, root])
 
   const quaternion = useMemo(() => (node ? quaternionTo(node.dir) : null), [node?.dir])
   const amp = node ? Math.min(0.05, 0.012 + node.depth * 0.009) : 0

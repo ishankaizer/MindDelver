@@ -45,6 +45,11 @@ function Shape({ shape, r }: { shape: NodeShape; r: number }) {
   }
 }
 
+/** Some shapes have less to them than a ball of the same width, so they are drawn bigger. */
+const SWELL: Record<NodeShape, number> = {
+  sphere: 1, crystal: 1.25, box: 1.15, rock: 1.25, lantern: 1.15, balloon: 1.3, planet: 1.35, page: 1.9,
+}
+
 const FACETED: ReadonlySet<NodeShape> = new Set<NodeShape>(['crystal', 'box', 'rock', 'lantern', 'page'])
 
 export function Blob({ node }: { node: IdeaNode }) {
@@ -79,7 +84,8 @@ export function Blob({ node }: { node: IdeaNode }) {
   })
 
   const coarse = usePointerCoarse()
-  const shape = useGraph((s) => FORMS[worldOf(s.world).form].shape)
+  const place = worldOf(useGraph((s) => s.world))
+  const shape = FORMS[place.form].shape
   const [hovered, setHovered] = useState(false)
   const shellRef = useRef<THREE.Group>(null)
   const meshRef = useRef<THREE.Mesh>(null)
@@ -99,7 +105,7 @@ export function Blob({ node }: { node: IdeaNode }) {
   }, [node.id])
 
   const facet = FACETS[node.facet]
-  const radius = blobRadius(node.depth)
+  const radius = blobRadius(node.depth) * SWELL[shape]
   const color = useMemo(() => new THREE.Color(facet.color), [facet.color])
 
   const rimMaterial = useMemo(
@@ -214,6 +220,15 @@ export function Blob({ node }: { node: IdeaNode }) {
             opacity={node.empty ? 0.45 : 1}
           />
         </mesh>
+
+        {/* a line of ink round every idea, the way a sprite has one. Light cannot
+            pick a thing out of a bright busy place, but an edge always can */}
+        {place.id === 'reef' ? null : (
+          <mesh scale={1 + 0.055 / radius} raycast={() => null}>
+            <Shape shape={shape} r={radius} />
+            <meshBasicMaterial color={place.ink} side={THREE.BackSide} fog={false} />
+          </mesh>
+        )}
 
         <mesh material={rimMaterial} raycast={() => null}>
           <sphereGeometry args={[radius * 1.2, 24, 18]} />
