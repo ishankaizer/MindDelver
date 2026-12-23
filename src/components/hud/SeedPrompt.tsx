@@ -147,8 +147,7 @@ function Place() {
 export function SeedPrompt() {
   const plant = useGraph((s) => s.plant)
   const go = (brief: string) => {
-    // this page lingers while it fades, and a field still holding focus eats the
-    // first keys meant for the coral and keeps a phone's keyboard up over it
+    // or a phone keeps its keyboard up over what has just been planted
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     plant(brief)
   }
@@ -182,7 +181,6 @@ export function SeedPrompt() {
       variants={container}
       initial="hidden"
       animate="shown"
-      exit={{ opacity: 0, y: -12, transition: { duration: 0.35 } }}
     >
       <div className="seed-prompt__inner">
         <motion.h1 variants={rise}>divien</motion.h1>

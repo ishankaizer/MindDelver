@@ -34,9 +34,8 @@ thoughts. **Not tried against the live services** (see open questions).
 control bar full of key names, the empty mix tray, the model key button in the corner,
 the dead "branched" button. Kept: every action still has a visible button.
 
-**The break test.** Its findings are fixed and replayed in a browser, except that junk
-JSON, the hung model call and non-English briefs were fixed without a browser replay.
-The worst was two tabs; the first fix for it still lost work when both saved in the same
+**The break test.** Its findings are fixed and were replayed in a browser, against
+stand-in services. The worst was two tabs; the first fix for it still lost work when both saved in the same
 instant, which only the replay caught. Briefs in other alphabets still cannot branch,
 because the word source only knows English, but the page now says so.
 

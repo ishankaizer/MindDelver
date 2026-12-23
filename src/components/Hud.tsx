@@ -56,7 +56,8 @@ export function Hud() {
   return (
     <div className={`hud ${at}${logOpen && planted ? ' is-logging' : ''}${worldsOpen ? ' is-choosing' : ''}`}>
       <Guarded>
-        <AnimatePresence mode="wait">{!planted && !wandering ? <SeedPrompt key="seed" /> : null}</AnimatePresence>
+        {/* it leaves at once. Fading out meant coming back during the fade found nothing there */}
+        {!planted && !wandering ? <SeedPrompt /> : null}
 
         {wandering ? <Wander /> : null}
 

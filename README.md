@@ -383,6 +383,8 @@ Each of these cost real time at least once.
 - Anything awaited needs a timeout, or one hung request locks a button for good.
 - When a phone takes the GPU away, a new canvas is simpler than repairing the old one.
   Taking the old one down fires the same event, so count, or it loops.
+- An exit animation on a page that browser back can return to will sometimes strand it.
+  Symptom: back during the front page's fade gave a blank screen. It leaves at once now.
 - "How far back shows everything" cannot be guessed from the size of the tree. Measure
   it along the camera's own axes. Symptom: branches cut off at the sides of a phone.
 

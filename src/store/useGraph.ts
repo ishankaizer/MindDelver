@@ -433,8 +433,7 @@ export const useGraph = create<GraphState>((set, get) => {
     kept: cabinet(),
 
     plant: (brief, given) => {
-      // the page fades out over a third of a second, which is long enough for a
-      // second click on the same button to plant the same brief twice
+      // the second click of a double click must not plant the same brief twice
       if (get().brief === brief && performance.now() - plantedAt < 900) return
       plantedAt = performance.now()
       flushSave()
