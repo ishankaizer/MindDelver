@@ -10,6 +10,15 @@ you did.
 
 ---
 
+## 2026-12-23 - Put live
+
+Ishan said to put it on divien.vercel.app. `master` was fast-forwarded from `7bdcb52`
+with everything below, so `git push origin 7bdcb52:master --force` is the way back if
+the live site turns out worse than what it replaced. Still not seen on their phone, and
+the new reference sources are still untried against the real services.
+
+---
+
 ## 2026-12-23 - Wandering, reasons, references, and less furniture
 
 Same request as the entry below, second half. Commits `8d9f597` onwards.
