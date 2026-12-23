@@ -48,12 +48,16 @@ function refusal(status: number): string {
   return `the model answered with an error (${status})`
 }
 
+/** Long enough for a slow model, short enough that nobody sits looking at a dead button. */
+const patience = () => AbortSignal.timeout(20000)
+
 async function callGemini(apiKey: string, prompt: string): Promise<string | null> {
   const res = await fetch(
     // the alias, not a numbered model: numbered ones get switched off
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
     {
       method: 'POST',
+      signal: patience(),
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
     },
@@ -66,6 +70,7 @@ async function callGemini(apiKey: string, prompt: string): Promise<string | null
 async function callAnthropic(apiKey: string, prompt: string): Promise<string | null> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
+    signal: patience(),
     headers: {
       'content-type': 'application/json',
       'x-api-key': apiKey,

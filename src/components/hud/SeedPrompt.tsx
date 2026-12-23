@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { shelf } from '../../lib/dive'
-import { useGraph } from '../../store/useGraph'
+import { postageStamp } from '../../lib/theme'
+import { goTo, travel, wander } from '../../lib/travel'
+import { WORLDS, worldOf } from '../../lib/worlds'
+import { recall, useGraph } from '../../store/useGraph'
 
 const EXAMPLES = [
   'a golf trophy for a golf club in Mysore',
@@ -42,9 +45,12 @@ function Shelf() {
             <button
               className="shelf__open"
               onClick={() => {
-                if (!reopen(d.id)) say('that dive could not be read.')
+                travel(d.world, () => {
+                  if (!reopen(d.id)) say('that dive could not be read.')
+                })
               }}
             >
+              <i style={{ background: postageStamp(worldOf(d.world)) }} />
               <span className="shelf__brief">{d.brief}</span>
               <span className="shelf__meta">
                 {d.ideas} {d.ideas === 1 ? 'idea' : 'ideas'}
@@ -77,6 +83,57 @@ function Shelf() {
           {all ? 'fewer' : `all ${dives.length}`}
         </button>
       ) : null}
+    </div>
+  )
+}
+
+const LINGER_MS = 15000
+
+/** Where you are, how things grow there, and the way to somewhere else. */
+function Place() {
+  const world = worldOf(useGraph((s) => s.world))
+  const setWorldsOpen = useGraph((s) => s.setWorldsOpen)
+  // until somebody chooses, the place keeps changing, because there being
+  // fourteen of them is not something a label can say
+  const chosen = useRef(recall('divien.world') !== null)
+  const by = (n: number) => WORLDS[(WORLDS.findIndex((w) => w.id === world.id) + n + WORLDS.length) % WORLDS.length].id
+  const step = (n: number) => {
+    chosen.current = true
+    goTo(by(n))
+  }
+
+  useEffect(() => {
+    if (chosen.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const id = window.setTimeout(() => {
+      const s = useGraph.getState()
+      if (document.hidden || chosen.current || s.brief || s.wander || s.worldsOpen) return
+      const next = by(1)
+      travel(next, () => useGraph.setState({ world: next }))
+    }, LINGER_MS)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world.id])
+
+  return (
+    <div className="place">
+      <button aria-label="previous world" onClick={() => step(-1)}>
+        &lsaquo;
+      </button>
+      <button
+        className="place__here"
+        aria-label={`${world.name}. see every world`}
+        onClick={() => {
+          chosen.current = true
+          setWorldsOpen(true)
+        }}
+      >
+        <strong>{world.name}</strong>
+        <span>{world.line}</span>
+        <span className="place__how">{world.spreads}</span>
+      </button>
+      <button aria-label="next world" onClick={() => step(1)}>
+        &rsaquo;
+      </button>
     </div>
   )
 }
@@ -124,7 +181,7 @@ export function SeedPrompt() {
       <div className="seed-prompt__inner">
         <motion.h1 variants={rise}>divien</motion.h1>
         <motion.p className="seed-prompt__sub" variants={rise}>
-          plant a brief. watch it branch. cross the branches that have no business together.
+          say what you are making. it grows into ideas, and you cross the ones that have no business together.
         </motion.p>
         <motion.form
           variants={rise}
@@ -143,7 +200,7 @@ export function SeedPrompt() {
             aria-label="what are you making?"
             enterKeyHint="go"
           />
-          <button type="submit">plant</button>
+          <button type="submit">grow</button>
         </motion.form>
         <motion.div className="seed-prompt__examples" variants={rise}>
           <span>or try</span>
@@ -152,6 +209,14 @@ export function SeedPrompt() {
               {e}
             </button>
           ))}
+        </motion.div>
+        <motion.div variants={rise}>
+          <button className="seed-prompt__wander" onClick={() => wander(true)}>
+            no brief? <b>just wander</b>
+          </button>
+        </motion.div>
+        <motion.div variants={rise}>
+          <Place />
         </motion.div>
         <motion.div variants={rise}>
           <Shelf />

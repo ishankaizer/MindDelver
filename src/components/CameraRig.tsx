@@ -52,8 +52,13 @@ export function CameraRig() {
   }
 
   useEffect(() => {
-    const { nodes, fusions } = useGraph.getState()
+    const { nodes, fusions, wander } = useGraph.getState()
     const ids = Object.keys(nodes)
+    if (wander) {
+      // aimed below its feet, so it stands clear of the card about it
+      goal.current = { center: new THREE.Vector3(0, 0.6, 0), distance: 15 * portrait, until: performance.now() + EASE_MS }
+      return
+    }
     if (ids.length === 0) {
       goal.current = { center: new THREE.Vector3(0, 4.1, 0), distance: 13.75 * portrait, until: performance.now() + EASE_MS }
       return

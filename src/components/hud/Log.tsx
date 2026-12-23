@@ -1,16 +1,9 @@
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import type { Dive } from '../../lib/dive'
-import { copyText, diveLink, postcard, saveNotes } from '../../lib/keep'
 import { useGraph, type LogTab } from '../../store/useGraph'
 import { Outline } from './Outline'
 import { References } from './References'
 import { Said } from './Said'
-
-function thisDive(): Dive {
-  const { brief, world, nodes, fusions, pins } = useGraph.getState()
-  return { brief, world, nodes, fusions, pins }
-}
 
 function Concepts() {
   const fusions = useGraph((s) => s.fusions)
@@ -19,8 +12,8 @@ function Concepts() {
   if (fusions.length === 0) {
     return (
       <p className="log__empty">
-        nothing crossed yet. put two branches in the mix that do not obviously belong
-        together, then combine. what comes out lands here, and can go back in.
+        nothing crossed yet. put two ideas in the mix that do not obviously belong
+        together, then cross them. what comes out lands here, and can go back in.
       </p>
     )
   }
@@ -45,42 +38,10 @@ function Concepts() {
   )
 }
 
-function Keep() {
-  const say = useGraph((s) => s.say)
-  const [busy, setBusy] = useState(false)
-  return (
-    <footer className="log__keep">
-      <button
-        onClick={async () => {
-          const link = await diveLink(thisDive())
-          if (!(await copyText(link))) say('the browser would not let that be copied.')
-          else if (link.length > 8000) {
-            say('link copied. it is a long one, so some chat apps may cut it short.')
-          } else say('link copied. whoever opens it gets their own copy of this dive.')
-        }}
-      >
-        copy link
-      </button>
-      <button
-        disabled={busy}
-        onClick={() => {
-          setBusy(true)
-          postcard(thisDive())
-            .catch(() => say('the picture did not come out.'))
-            .finally(() => setBusy(false))
-        }}
-      >
-        postcard
-      </button>
-      <button onClick={() => saveNotes(thisDive())}>notes</button>
-    </footer>
-  )
-}
-
 const TABS: { id: LogTab; name: string }[] = [
+  { id: 'map', name: 'all ideas' },
   { id: 'concepts', name: 'concepts' },
   { id: 'references', name: 'references' },
-  { id: 'map', name: 'map' },
 ]
 
 export function Log() {
@@ -94,12 +55,22 @@ export function Log() {
     map: useGraph((s) => Object.keys(s.nodes).length - 1),
   }
 
+  // whoever opened it from the keyboard gets put back where they were
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      if (document.activeElement === document.body || document.activeElement?.closest('.log')) {
+        document.querySelector<HTMLElement>('[data-opens=log]')?.focus({ preventScroll: true })
+      }
+    }
+  }, [open])
+
   return (
     <AnimatePresence>
       {open ? (
         <motion.aside
           className="log"
-          aria-label="logbook"
+          aria-label="ideas"
           initial={{ x: 40, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 40, opacity: 0 }}
@@ -139,7 +110,6 @@ export function Log() {
           <div className="log__body" id="log-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
             {tab === 'concepts' ? <Concepts /> : tab === 'references' ? <References /> : <Outline />}
           </div>
-          <Keep />
         </motion.aside>
       ) : null}
     </AnimatePresence>

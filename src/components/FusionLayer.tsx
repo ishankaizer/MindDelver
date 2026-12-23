@@ -10,7 +10,7 @@ import { mixItem, useGraph, type FusionBlob } from '../store/useGraph'
 
 const GOLD = '#FFD86B'
 
-function Thread({ from, to, width }: { from: THREE.Vector3; to: THREE.Vector3; width: number }) {
+export function Thread({ from, to, width }: { from: THREE.Vector3; to: THREE.Vector3; width: number }) {
   const points = useMemo(() => {
     const mid = from.clone().lerp(to, 0.5)
     mid.y += from.distanceTo(to) * 0.16

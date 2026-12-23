@@ -4,6 +4,7 @@ import {
   briefObject,
   fuse,
   headWord,
+  plainly,
   seedTerms,
   sprout,
   type BrainSprout,
@@ -12,18 +13,22 @@ import {
   type MixInput,
 } from '../lib/brain'
 import {
+  INDEX,
   SEED_ID,
   bodyAlong,
   decodeDive,
   discard,
   shelve,
+  stampOf,
   unshelve,
   type Dive,
   type Pin,
 } from '../lib/dive'
+import { an, cabinet, elsewhere, setCabinet, specimenOf, type Kept, type Specimen } from '../lib/chimera'
+import { findLinks, type Far, type Link } from '../lib/connect'
 import type { FacetId } from '../lib/facets'
 import { spread } from '../lib/forms'
-import { branchLength, gapDirection } from '../lib/growth'
+import { branchLength, gapDirection, hashString as hashOf } from '../lib/growth'
 import { provoke, type Ingredient } from '../lib/provoke'
 import { isWorld, lowestIdea, worldOf, type WorldId } from '../lib/worlds'
 
@@ -58,6 +63,7 @@ export type FusionBlob = {
   title: string
   body: string
   crossings: string[]
+  whys: string[]
   term: string
   moves: string[]
   ingredients: Ingredient[]
@@ -118,13 +124,29 @@ type Removed =
   | { kind: 'branch'; label: string; root: string; nodes: IdeaNode[]; index: number }
   | { kind: 'concept'; label: string; fusion: FusionBlob }
 
-export type LogTab = 'concepts' | 'references' | 'map'
+export type LogTab = 'map' | 'concepts' | 'references'
+
+/** What was found when one idea was asked what it has to do with the rest. */
+export type Links = { from: string; state: 'busy' | 'found' | 'none' | 'down'; list: Link[] }
 
 export type Notice = { id: number; text: string; undo?: boolean }
 
 type GraphState = {
   world: WorldId
   setWorld: (id: WorldId) => void
+  /** wandering has no brief. It has whatever is standing in front of you */
+  wander: Specimen | null
+  kept: Kept[]
+  /** meet something. With `on`, somewhere else */
+  meet: (on?: boolean) => void
+  revisit: (k: Kept) => void
+  keepSpecimen: () => void
+  growSpecimen: () => void
+  links: Links | null
+  findLinks: (id: string) => Promise<void>
+  mixPair: (a: string, b: string) => void
+  /** true while the browser is refusing to store this dive */
+  unsaved: boolean
   diveId: string
   brief: string
   nodes: Record<string, IdeaNode>
@@ -137,18 +159,21 @@ type GraphState = {
   notice: Notice | null
   pixelGrade: number
   guideOpen: boolean
+  worldsOpen: boolean
+  setWorldsOpen: (open: boolean) => void
   logOpen: boolean
   logTab: LogTab
   /** what the references tab is looking for */
   harvestQuery: string
   /** bumped to ask the camera for the whole coral */
   frameAll: number
-  plant: (brief: string) => void
+  plant: (brief: string, terms?: string[]) => void
   surface: () => void
   reopen: (id: string) => boolean
   openLink: (code: string) => Promise<boolean>
   forget: (id: string) => void
-  plantFrom: (word: string) => void
+  /** with `stay`, it grows without taking you to it */
+  plantFrom: (word: string, stay?: boolean) => void
   grow: (id: string) => Promise<void>
   select: (id: string | null) => void
   prune: (id: string) => void
@@ -260,6 +285,19 @@ function ingredientFor(s: GraphState, id: string): MixInput | null {
   return f ? { label: f.title, query: f.term, parts: [], qualities: [] } : null
 }
 
+/** The branch off the seed that an idea belongs to. */
+function limbOf(nodes: Record<string, IdeaNode>, id: string): string {
+  let cur = nodes[id]
+  while (cur?.parentId && cur.parentId !== SEED_ID) cur = nodes[cur.parentId]
+  return cur?.id ?? id
+}
+
+/** An idea as the word source would need to hear it. */
+function farOf(nodes: Record<string, IdeaNode>, id: string): Far | null {
+  const n = nodes[id]
+  return n ? { id, label: n.label, term: headWord((n.queryTerm || n.label).toLowerCase()) } : null
+}
+
 /** Which way each of a node's next `n` children goes, in the manner of the world it is in. */
 function ways(world: WorldId, nodes: Record<string, IdeaNode>, parent: IdeaNode, n: number): THREE.Vector3[] {
   const w = worldOf(world)
@@ -315,6 +353,11 @@ function regrow(world: WorldId, nodes: Record<string, IdeaNode>, fusions: Fusion
 const WORLD_KEY = 'divien.world'
 
 let counter = 0
+let plantedAt = -1e9
+/** when this tab last read or wrote the dive it has open */
+let stamp = 0
+/** exactly what came off the shelf, so that opening a dive does not count as changing it */
+let settled: Dive | null = null
 const nextId = (prefix = 'n') => `${prefix}${++counter}`
 
 const linkId = (code: string) => {
@@ -354,19 +397,24 @@ const EMPTY = {
   mixIds: [] as string[],
   fusing: false,
   removed: [] as Removed[],
+  wander: null,
+  links: null,
+  unsaved: false,
   notice: null,
   logOpen: false,
   harvestQuery: '',
 }
 
 export const useGraph = create<GraphState>((set, get) => {
-  const load = (id: string, dive: Dive) => {
+  const load = (id: string, dive: Dive, stored: boolean) => {
     flushSave()
+    settled = stored ? dive : null
     counter = [...Object.keys(dive.nodes), ...dive.fusions.map((f) => f.id)].reduce(
       (max, k) => Math.max(max, Number(k.replace(/\D/g, '')) || 0),
       0,
     )
     setCurrent(id)
+    stamp = stampOf(id)
     set((s) => ({ ...EMPTY, ...dive, diveId: id, frameAll: s.frameAll + 1 }))
   }
 
@@ -377,11 +425,19 @@ export const useGraph = create<GraphState>((set, get) => {
     world: isWorld(lastWorld) ? lastWorld : 'reef',
     pixelGrade: storedGrade(),
     guideOpen: false,
-    logTab: 'concepts',
+    worldsOpen: false,
+    setWorldsOpen: (open) => set({ worldsOpen: open }),
+    logTab: 'map',
     frameAll: 0,
+    kept: cabinet(),
 
-    plant: (brief) => {
+    plant: (brief, given) => {
+      // the page fades out over a third of a second, which is long enough for a
+      // second click on the same button to plant the same brief twice
+      if (get().brief && performance.now() - plantedAt < 900) return
+      plantedAt = performance.now()
       flushSave()
+      stamp = 0
       counter = 0
       const id = newDiveId()
       const seedNode = makeNode(SEED_ID, brief, 'sense', null, new THREE.Vector3(0, 1, 0), {
@@ -389,18 +445,82 @@ export const useGraph = create<GraphState>((set, get) => {
       })
       const nodes: Record<string, IdeaNode> = { [SEED_ID]: seedNode }
 
-      const found = seedTerms(brief)
+      const found = given ?? seedTerms(brief)
       // a brief made entirely of small words still deserves something to pull on
       const terms = found.length > 0 ? found : [briefObject(brief)]
       const dirs = ways(get().world, nodes, seedNode, terms.length)
       terms.forEach((term, i) => {
         const nid = nextId()
-        nodes[nid] = makeNode(nid, term, 'sense', seedNode, dirs[i])
+        nodes[nid] = makeNode(nid, term, 'sense', seedNode, dirs[i], { queryTerm: plainly(term) })
         seedNode.childIds.push(nid)
       })
 
       setCurrent(id)
       set((s) => ({ ...EMPTY, diveId: id, brief, nodes, frameAll: s.frameAll + 1 }))
+      if (!terms.some((t) => /[a-z]/i.test(plainly(t)))) {
+        get().say('the word source only knows english, so these may not branch. add an english word and it will.')
+      }
+    },
+
+    meet: (on) => {
+      flushSave()
+      setCurrent('')
+      const s = get()
+      const seed = Math.floor(Math.random() * 2 ** 31)
+      const world = on ? elsewhere(s.world, Math.random()) : s.world
+      set({ ...EMPTY, world, wander: specimenOf(seed, world), frameAll: s.frameAll + 1 })
+    },
+
+    revisit: (k) =>
+      set((s) => ({ ...EMPTY, world: k.world, wander: specimenOf(k.seed, k.world), frameAll: s.frameAll + 1 })),
+
+    keepSpecimen: () => {
+      const { wander, kept } = get()
+      if (!wander) return
+      const has = kept.some((k) => k.seed === wander.seed)
+      const next = has
+        ? kept.filter((k) => k.seed !== wander.seed)
+        : [{ seed: wander.seed, world: wander.world }, ...kept]
+      set({ kept: next })
+      if (!setCabinet(next)) get().say('this browser is not letting it be kept.')
+    },
+
+    growSpecimen: () => {
+      const w = get().wander
+      if (!w) return
+      get().plant(`${an(w.object)} that ${w.does[0]} and ${w.does[1]}`, [w.object, w.bodyName, w.crownName])
+    },
+
+    findLinks: async (id) => {
+      const { nodes, diveId } = get()
+      const from = farOf(nodes, id)
+      if (!from) return
+      const own = limbOf(nodes, id)
+      // one idea from as many different places as possible, nearest the trunk first:
+      // those are the ones a person would recognise a link to
+      const others = Object.keys(nodes)
+        .filter((k) => k !== SEED_ID && limbOf(nodes, k) !== own)
+        .map((k) => ({ far: farOf(nodes, k)!, rank: nodes[k].depth + hashOf(k + id) }))
+        .sort((a, b) => a.rank - b.rank)
+        .map((x) => x.far)
+        .filter((f, i, all) => all.findIndex((g) => g.term === f.term) === i)
+        .slice(0, 14)
+      set({ links: { from: id, state: 'busy', list: [] } })
+      let next: Links
+      try {
+        const list = others.length ? await findLinks(from, others) : []
+        next = { from: id, state: list.length ? 'found' : 'none', list }
+      } catch {
+        next = { from: id, state: 'down', list: [] }
+      }
+      const now = get()
+      if (now.diveId !== diveId || now.links?.from !== id) return
+      set({ links: { ...next, list: next.list.filter((l) => now.nodes[l.to]) } })
+    },
+
+    mixPair: (a, b) => {
+      set({ mixIds: [a, b] })
+      void get().makeFusion()
     },
 
     setWorld: (id) => {
@@ -414,13 +534,14 @@ export const useGraph = create<GraphState>((set, get) => {
     surface: () => {
       flushSave()
       setCurrent('')
+      stamp = 0
       set(EMPTY)
     },
 
     reopen: (id) => {
       const dive = unshelve(id)
       if (!dive) return false
-      load(id, dive)
+      load(id, dive, true)
       return true
     },
 
@@ -430,13 +551,14 @@ export const useGraph = create<GraphState>((set, get) => {
       // always a copy: opening somebody's link must never write over your own.
       // The same link is the same copy though, with whatever you did to it since
       const id = linkId(code)
-      load(id, unshelve(id) ?? dive)
+      const mine = unshelve(id)
+      load(id, mine ?? dive, !!mine)
       return true
     },
 
     forget: (id) => discard(id),
 
-    plantFrom: (word) => {
+    plantFrom: (word, stay) => {
       const { nodes } = get()
       const seedNode = nodes[SEED_ID]
       if (!seedNode) return
@@ -444,7 +566,8 @@ export const useGraph = create<GraphState>((set, get) => {
         (n) => n.id !== SEED_ID && n.label.toLowerCase() === word.toLowerCase(),
       )
       if (already) {
-        set({ selectedId: already.id })
+        if (stay) get().say(`${word} is already in here.`)
+        else set({ selectedId: already.id })
         return
       }
 
@@ -456,11 +579,13 @@ export const useGraph = create<GraphState>((set, get) => {
       set({
         nodes: {
           ...nodes,
-          [id]: makeNode(id, word, 'sense', seedNode, dir),
+          [id]: makeNode(id, word, 'sense', seedNode, dir, { queryTerm: plainly(word) }),
           [SEED_ID]: { ...seedNode, childIds: [...seedNode.childIds, id] },
         },
-        selectedId: id,
+        ...(stay ? {} : { selectedId: id }),
       })
+      if (stay) get().say(`${word} is growing off the middle.`)
+      void get().grow(id)
     },
 
     grow: async (id) => {
@@ -484,7 +609,9 @@ export const useGraph = create<GraphState>((set, get) => {
       if (get().diveId !== diveId) return
       const current = get().nodes
       const live = current[id]
-      if (!live) return
+      // cut off and put back while it was out asking, or already answered by a
+      // second asking. Either way there is nobody here waiting for this
+      if (!live || !live.pending) return
 
       if (failed) {
         set({ nodes: { ...current, [id]: { ...live, pending: false, failed: true } } })
@@ -555,7 +682,7 @@ export const useGraph = create<GraphState>((set, get) => {
         ],
       })
       const under = gone.length - 1
-      get().say(`pruned ${node.label}${under > 0 ? ` and ${under} under it` : ''}`, true)
+      get().say(`cut ${node.label}${under > 0 ? ` and ${under} under it` : ''}`, true)
     },
 
     undo: () => {
@@ -592,20 +719,29 @@ export const useGraph = create<GraphState>((set, get) => {
       set({ nodes: next, selectedId: last.root, removed: rest, notice: null })
     },
 
-    toggleMix: (id) =>
-      set((s) => {
-        if (id === SEED_ID) return s
-        if (s.mixIds.includes(id)) return { mixIds: s.mixIds.filter((m) => m !== id) }
-        if (s.mixIds.length >= 3) return { mixIds: [...s.mixIds.slice(1), id] }
-        return { mixIds: [...s.mixIds, id] }
-      }),
+    toggleMix: (id) => {
+      const { mixIds, say } = get()
+      if (id === SEED_ID) return
+      if (mixIds.includes(id)) set({ mixIds: mixIds.filter((m) => m !== id) })
+      else if (mixIds.length >= 3) say('three is the most that will cross. take one out first.')
+      else set({ mixIds: [...mixIds, id] })
+    },
 
     clearMix: () => set({ mixIds: [] }),
 
     makeFusion: async () => {
       const state = get()
-      const { mixIds, brief, fusing, diveId } = state
+      const { mixIds, brief, fusing, diveId, selectedId } = state
       if (mixIds.length < 2 || fusing) return
+
+      const same = state.fusions.find(
+        (f) => f.parentIds.length === mixIds.length && f.parentIds.every((p) => mixIds.includes(p)),
+      )
+      if (same) {
+        set({ selectedId: same.id, mixIds: [] })
+        get().say('you have crossed these before. roll again for new angles.')
+        return
+      }
 
       const items = mixIds.map((m) => mixItem(state, m)).filter((x) => x !== null)
       const inputs = mixIds.map((m) => ingredientFor(state, m)).filter((x) => x !== null)
@@ -643,10 +779,13 @@ export const useGraph = create<GraphState>((set, get) => {
             born: performance.now(),
           },
         ],
-        mixIds: [],
+        // the network takes a while, and whoever is waiting may have moved on: what
+        // they have picked up since is theirs, and so is what they are looking at
+        mixIds: get().mixIds.filter((m) => !mixIds.includes(m)),
         fusing: false,
-        selectedId: id,
+        selectedId: get().selectedId === selectedId || !get().selectedId ? id : get().selectedId,
       })
+      if (get().selectedId !== id) get().say(`${result.title} is ready. it is in your ideas.`)
     },
 
     rollMoves: (id) =>
@@ -675,7 +814,7 @@ export const useGraph = create<GraphState>((set, get) => {
         selectedId: selectedId === id ? null : selectedId,
         removed: [...removed.slice(-19), { kind: 'concept', label: fusion.title, fusion }],
       })
-      get().say(`let go of ${fusion.title}`, true)
+      get().say(`cut ${fusion.title}`, true)
     },
 
     togglePin: (pin) =>
@@ -691,9 +830,9 @@ export const useGraph = create<GraphState>((set, get) => {
     },
 
     setGuideOpen: (open) => set({ guideOpen: open }),
-    openLog: (tab) => set((s) => ({ logOpen: true, logTab: tab ?? s.logTab })),
+    openLog: (tab) => set((s) => ({ worldsOpen: false, logOpen: true, logTab: tab ?? s.logTab })),
     closeLog: () => set({ logOpen: false }),
-    harvest: (query) => set({ logOpen: true, logTab: 'references', harvestQuery: query }),
+    harvest: (query) => set({ logOpen: true, logTab: 'references', harvestQuery: query, worldsOpen: false }),
     setHarvestQuery: (query) => set({ harvestQuery: query }),
     say: (text, undo) => set({ notice: { id: ++noticeId, text, undo } }),
     showAll: () => set((s) => ({ frameAll: s.frameAll + 1 })),
@@ -713,20 +852,38 @@ export function harvestTermFor(s: Pick<GraphState, 'nodes' | 'fusions'>, id: str
 
 const SAVE_AFTER_MS = 500
 let timer: number | undefined
-let warned = false
 
 function save() {
   window.clearTimeout(timer)
   timer = undefined
-  const { diveId, brief, world, nodes, fusions, pins } = useGraph.getState()
+  const { diveId, brief, world, nodes, fusions, pins, unsaved, say } = useGraph.getState()
   if (!diveId || !brief) return
-  if (!shelve(diveId, { brief, world, nodes, fusions, pins }) && !warned) {
-    warned = true
-    useGraph.getState().say('this browser is not letting the dive be saved. copy a link to keep it.')
+
+  let id = diveId
+  if (stamp && stampOf(diveId) > stamp) {
+    // the same dive is open in another tab and has been written to since. Saving
+    // over it would throw that work away, so this one becomes its own dive
+    id = newDiveId()
+    setCurrent(id)
+    useGraph.setState({ diveId: id })
+    say('this dive was also changed in another tab, so yours is now a separate copy. both are kept.')
   }
+
+  const at = shelve(id, { brief, world, nodes, fusions, pins })
+  if (at) stamp = at
+  if (!at !== unsaved) useGraph.setState({ unsaved: !at })
+  if (!at && !unsaved) say('this browser has stopped saving. share a link to keep this dive.')
 }
 
+/** Another tab wrote to the dive that is open here. With nothing of our own to lose, follow it. */
+window.addEventListener('storage', (e) => {
+  const { diveId, reopen, selectedId } = useGraph.getState()
+  if (e.key !== INDEX || !diveId || timer !== undefined || stampOf(diveId) <= stamp) return
+  if (reopen(diveId) && selectedId && useGraph.getState().nodes[selectedId]) useGraph.setState({ selectedId })
+})
+
 useGraph.subscribe((s, prev) => {
+  if (s.nodes === settled?.nodes && s.fusions === settled.fusions && s.pins === settled.pins && s.world === settled.world) return
   if (!s.diveId || (s.nodes === prev.nodes && s.world === prev.world && s.fusions === prev.fusions && s.pins === prev.pins)) return
   window.clearTimeout(timer)
   timer = window.setTimeout(save, SAVE_AFTER_MS)

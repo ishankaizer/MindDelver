@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { PIXEL_GRADES, SEED_ID, harvestTermFor, useGraph } from '../store/useGraph'
+import { SEED_ID, harvestTermFor, useGraph } from '../store/useGraph'
+import { wander } from './travel'
 
 /** Where an arrow key goes: sideways through siblings, in towards the seed, out along the branch. */
 function step(key: string): string | null {
@@ -37,6 +38,7 @@ export function useShortcuts() {
       if (e.key === 'Escape') {
         if (typing) el.blur()
         else if (s.guideOpen) s.setGuideOpen(false)
+        else if (s.worldsOpen) s.setWorldsOpen(false)
         else if (s.logOpen) s.closeLog()
         else s.select(null)
         return
@@ -52,6 +54,15 @@ export function useShortcuts() {
       if (e.key === '?') {
         e.preventDefault()
         s.setGuideOpen(!s.guideOpen)
+        return
+      }
+      if (s.wander && !s.guideOpen) {
+        // held down it would flicker through a hundred of them unread
+        if (e.repeat || el?.closest('button, a')) return
+        if (e.key === ' ' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          wander(false)
+        } else if (e.key.toLowerCase() === 'k') s.keepSpecimen()
         return
       }
       if (!s.brief || s.guideOpen) return
@@ -70,6 +81,9 @@ export function useShortcuts() {
         return
       }
 
+      // a key held down is one press. Backspace held used to eat its way up the tree
+      if (e.repeat) return
+
       switch (e.key.toLowerCase()) {
         case 'enter':
           if (s.selectedId && !pressing) void s.grow(s.selectedId)
@@ -79,9 +93,6 @@ export function useShortcuts() {
           break
         case 'c':
           if (s.mixIds.length >= 2) void s.makeFusion()
-          break
-        case 'x':
-          s.clearMix()
           break
         case 'backspace':
         case 'delete':
@@ -102,14 +113,6 @@ export function useShortcuts() {
         case 'r':
           if (s.selectedId) s.harvest(harvestTermFor(s, s.selectedId))
           else s.openLog('references')
-          break
-        case 'p':
-          s.setPixelGrade((s.pixelGrade + 1) % PIXEL_GRADES.length)
-          break
-        case 'n':
-          // the field it lands on takes focus, and would swallow the letter
-          e.preventDefault()
-          s.surface()
           break
       }
     }

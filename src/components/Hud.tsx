@@ -1,81 +1,88 @@
-import { useEffect } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { Component, useEffect, type ReactNode } from 'react'
+import { AnimatePresence } from 'framer-motion'
+import { applyTheme } from '../lib/theme'
+import { useHistory } from '../lib/useHistory'
 import { useShortcuts } from '../lib/useShortcuts'
 import { useSoundtrack } from '../lib/useSoundtrack'
-import { recall, remember, useGraph } from '../store/useGraph'
-import { ControlBar, Guide } from './Guide'
-import { Corner } from './hud/Corner'
+import { worldOf } from '../lib/worlds'
+import { useGraph } from '../store/useGraph'
+import { Guide } from './Guide'
 import { Detail } from './hud/Detail'
+import { Hint } from './hud/Hint'
 import { Log } from './hud/Log'
 import { MixTray } from './hud/MixTray'
 import { SeedPrompt } from './hud/SeedPrompt'
 import { Toast } from './hud/Toast'
+import { Bar, BriefBar } from './hud/TopBar'
+import { Wander } from './hud/Wander'
+import { Worlds } from './hud/Worlds'
 
-const SEEN_GUIDE = 'bhulandar.seenGuide'
-
-function BriefBar() {
-  const brief = useGraph((s) => s.brief)
-  const surface = useGraph((s) => s.surface)
-  const openLog = useGraph((s) => s.openLog)
-  const closeLog = useGraph((s) => s.closeLog)
-  const logOpen = useGraph((s) => s.logOpen)
-  return (
-    <motion.header
-      className="brief"
-      initial={{ opacity: 0, y: -10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: 0.1 }}
-    >
-      <span className="brief__mark">divien</span>
-      <h1 className="brief__text" title={brief}>
-        {brief}
-      </h1>
-      <button onClick={surface}>new brief</button>
-      <button aria-expanded={logOpen} onClick={() => (logOpen ? closeLog() : openLog())}>
-        logbook
-      </button>
-    </motion.header>
-  )
+/** One bad piece of the chrome should not take the page down with it. */
+class Guarded extends Component<{ children: ReactNode }, { broke: boolean }> {
+  state = { broke: false }
+  static getDerivedStateFromError() {
+    return { broke: true }
+  }
+  render() {
+    if (!this.state.broke) return this.props.children
+    return (
+      <div className="broke" role="alert">
+        <p>something here broke. your dives are safe.</p>
+        <button
+          onClick={() => {
+            useGraph.getState().surface()
+            this.setState({ broke: false })
+          }}
+        >
+          back to the start
+        </button>
+      </div>
+    )
+  }
 }
 
 export function Hud() {
   const planted = useGraph((s) => s.brief !== '')
+  const wandering = useGraph((s) => s.wander !== null)
   const logOpen = useGraph((s) => s.logOpen)
-  const setGuideOpen = useGraph((s) => s.setGuideOpen)
+  const worldsOpen = useGraph((s) => s.worldsOpen)
+  const world = worldOf(useGraph((s) => s.world))
+  useEffect(() => applyTheme(world), [world])
   useShortcuts()
   useSoundtrack()
+  useHistory()
 
-  // the first dive gets the map opened for it, once, ever
-  useEffect(() => {
-    if (!planted || recall(SEEN_GUIDE)) return
-    remember(SEEN_GUIDE, '1')
-    const id = window.setTimeout(() => setGuideOpen(true), 900)
-    return () => window.clearTimeout(id)
-  }, [planted, setGuideOpen])
-
+  const at = planted ? 'is-diving' : wandering ? 'is-wandering' : 'is-landing'
   return (
-    <div className={'hud' + (logOpen ? ' is-logging' : '')}>
-      <AnimatePresence mode="wait">{!planted ? <SeedPrompt key="seed" /> : null}</AnimatePresence>
+    <div className={`hud ${at}${logOpen && planted ? ' is-logging' : ''}${worldsOpen ? ' is-choosing' : ''}`}>
+      <Guarded>
+        <AnimatePresence mode="wait">{!planted && !wandering ? <SeedPrompt key="seed" /> : null}</AnimatePresence>
 
-      {planted ? (
-        <>
-          <div className="hud__top">
-            <BriefBar />
-            <Corner />
-          </div>
-          <div className="hud__dock">
-            <AnimatePresence mode="wait">
-              <Detail />
-            </AnimatePresence>
-            <MixTray />
-            <ControlBar />
-          </div>
-          <Log />
-        </>
-      ) : null}
+        {wandering ? <Wander /> : null}
 
-      <Toast />
-      <Guide />
+        {planted ? (
+          <>
+            <div className="hud__top">
+              <BriefBar />
+            </div>
+            <div className="hud__dock">
+              <Hint />
+              <AnimatePresence mode="wait">
+                <Detail />
+              </AnimatePresence>
+              <AnimatePresence>
+                <MixTray />
+              </AnimatePresence>
+              <Bar />
+            </div>
+            <Log />
+          </>
+        ) : null}
+
+        <Worlds />
+        <Toast />
+        <Guide />
+      </Guarded>
     </div>
   )
 }

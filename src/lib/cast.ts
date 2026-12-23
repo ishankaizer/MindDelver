@@ -86,11 +86,6 @@ export function castOf(w: World): Cast {
   return cast
 }
 
-/** A lost GPU context takes every texture with it, and three only re-uploads what it is told has changed. */
-export function repaintCasts() {
-  for (const c of cache.values()) c.atlas.texture.needsUpdate = true
-}
-
 export const tintOf = (() => {
   const seen = new Map<string, THREE.Color>()
   return (hex: string) => {

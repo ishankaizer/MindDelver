@@ -1,9 +1,12 @@
 import { useEffect } from 'react'
 import { useGraph } from '../store/useGraph'
-import { sounds } from './sound'
+import { setPlace, sounds } from './sound'
+import { worldOf } from './worlds'
 
 /** Listens to what happened rather than being called from it, so the store stays silent. */
 export function useSoundtrack() {
+  const world = useGraph((s) => s.world)
+  useEffect(() => setPlace(worldOf(world)), [world])
   useEffect(
     () =>
       useGraph.subscribe((s, prev) => {

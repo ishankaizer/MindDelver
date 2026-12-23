@@ -14,6 +14,8 @@ import type { Cell } from '../lib/cell'
 import { PIXEL_GRADES, SEED_ID, useGraph } from '../store/useGraph'
 import { Atmosphere } from './Atmosphere'
 import { CameraRig } from './CameraRig'
+import { Links } from './Links'
+import { Specimen } from './Specimen'
 import { Scenery, Structure } from './Scenery'
 import { Limb } from './Limb'
 import { FusionLayer } from './FusionLayer'
@@ -145,7 +147,7 @@ function Ledge({ world }: { world: World }) {
 }
 
 /** The brief itself: a lit core everything else has grown around. */
-function SeedCore({ world }: { world: World }) {
+function SeedCore({ world, bare }: { world: World; bare: boolean }) {
   const ref = useRef<THREE.Mesh>(null)
   const lightRef = useRef<THREE.PointLight>(null)
 
@@ -172,7 +174,7 @@ function SeedCore({ world }: { world: World }) {
   return (
     <group>
       {world.perch === 'isle' ? <Ledge world={world} /> : <Pedestal world={world} />}
-      <mesh ref={ref}>
+      <mesh ref={ref} visible={!bare}>
         <icosahedronGeometry args={[0.52, 2]} />
         <meshPhysicalMaterial
           color="#E8FBFF"
@@ -185,7 +187,7 @@ function SeedCore({ world }: { world: World }) {
           flatShading
         />
       </mesh>
-      <mesh material={rim} raycast={() => null}>
+      <mesh material={rim} raycast={() => null} visible={!bare}>
         <icosahedronGeometry args={[0.72, 3]} />
       </mesh>
       <pointLight ref={lightRef} color={world.accent} intensity={9} distance={16} decay={2} />
@@ -237,6 +239,7 @@ export function Scene({ cell }: { cell: Cell }) {
   const rootIds = useGraph((s) => s.nodes[SEED_ID]?.childIds) ?? NO_IDS
   const grade = useGraph((s) => PIXEL_GRADES[s.pixelGrade])
   const world = worldOf(useGraph((s) => s.world))
+  const wander = useGraph((s) => s.wander)
   const palette = useMemo(() => paletteOf(world), [world])
 
   return (
@@ -246,12 +249,14 @@ export function Scene({ cell }: { cell: Cell }) {
       <group key={world.id}>
         <Atmosphere world={world} />
         <Scenery world={world} />
-        <SeedCore world={world} />
+        <SeedCore world={world} bare={!!wander} />
       </group>
+      {wander ? <Specimen of={wander} /> : null}
       {rootIds.map((id) => (
         <Limb key={id} id={id} />
       ))}
       <FusionLayer cell={cell} />
+      <Links width={Math.max(1.6, cell.css)} />
 
       <OrbitControls
         makeDefault

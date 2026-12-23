@@ -1,7 +1,7 @@
 import { SEED_ID, encodeDive, type Dive } from './dive'
 import { FACETS } from './facets'
 import { labels } from './labels'
-import { SEA } from './sea'
+import { worldOf } from './worlds'
 import { nextFrame } from './shutter'
 
 /** Everything that takes a dive out of the water: a link, a page of notes, a picture. */
@@ -54,18 +54,24 @@ export function diveNotes(dive: Dive): string {
       if (f.note.trim()) out.push(f.note.trim(), '')
       if (f.body) out.push(f.body, '')
       for (const m of f.moves) out.push(`- ${unquote(m)}`)
-      if (f.crossings.length > 1) out.push('', `Also on the crossing: ${f.crossings.join(', ')}`)
+      if (f.crossings.length > 0) {
+        out.push('', 'Where they meet:', '')
+        f.crossings.forEach((c, i) => out.push(`- ${c}${f.whys[i] ? `: ${f.whys[i]}` : ''}`))
+      }
       out.push('')
     }
   }
 
   if (dive.pins.length > 0) {
     out.push('## References', '')
-    for (const p of dive.pins) {
-      const by = [p.creator, p.license, p.source].filter(Boolean).join(', ')
-      out.push(`- [${p.title.replace(/[[\]]/g, '')}](${p.link})${by ? ` (${by})` : ''}`)
+    for (const q of new Set(dive.pins.map((p) => p.query))) {
+      out.push(`### ${q || 'unsorted'}`, '')
+      for (const p of dive.pins.filter((x) => x.query === q)) {
+        const by = [p.creator, p.license, p.source].filter(Boolean).join(', ')
+        out.push(`- [${p.title.replace(/[[\]]/g, '')}](${p.link})${by ? ` (${by})` : ''}${p.about ? `: ${p.about}` : ''}`)
+      }
+      out.push('')
     }
-    out.push('')
   }
 
   out.push('## Everything that branched', '')
@@ -90,7 +96,6 @@ export function saveNotes(dive: Dive) {
 /* ---------- postcard ---------- */
 
 const WIDE = 1600
-const INK = SEA.trench
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, lines: number): string[] {
   const out: string[] = []
@@ -111,8 +116,12 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, lines:
 /** The view as it stands, names included, with the brief and the best of it underneath. */
 export function postcard(dive: Dive): Promise<void> {
   return new Promise((done, fail) => {
+    // with nothing drawing there is no next frame, and the button waited for it forever
+    const given = setTimeout(() => fail(new Error('nothing was drawn')), 4000)
     nextFrame((source) => {
+      clearTimeout(given)
       try {
+        const world = worldOf(dive.world)
         const view = source.getBoundingClientRect()
         const screenW = Math.min(view.width, window.innerWidth)
         const screenH = Math.min(view.height, window.innerHeight)
@@ -130,7 +139,7 @@ export function postcard(dive: Dive): Promise<void> {
         card.height = picture + band
         const ctx = card.getContext('2d')!
         ctx.imageSmoothingEnabled = false
-        ctx.fillStyle = INK
+        ctx.fillStyle = world.air[9]
         ctx.fillRect(0, 0, card.width, card.height)
 
         const px = source.width / view.width
@@ -162,13 +171,13 @@ export function postcard(dive: Dive): Promise<void> {
 
         ctx.textAlign = 'left'
         ctx.textBaseline = 'alphabetic'
-        ctx.fillStyle = SEA.foam
+        ctx.fillStyle = '#ffffff'
         ctx.font = '600 44px "Instrument Sans", sans-serif'
-        ctx.fillText(wrap(ctx, dive.brief, WIDE - 460, 1)[0], 60, picture + 88)
+        ctx.fillText(wrap(ctx, dive.brief, WIDE - 700, 1)[0], 60, picture + 88)
         ctx.textAlign = 'right'
         ctx.font = '400 34px Silkscreen, monospace'
-        ctx.fillStyle = SEA.shallow
-        ctx.fillText('divien', WIDE - 60, picture + 86)
+        ctx.fillStyle = world.accent
+        ctx.fillText(`divien, ${world.name}`, WIDE - 60, picture + 86)
         ctx.textAlign = 'left'
 
         top.forEach((f, i) => {
@@ -177,7 +186,7 @@ export function postcard(dive: Dive): Promise<void> {
           ctx.fillRect(60, y - 18, 14, 14)
           ctx.font = '600 28px "Instrument Sans", sans-serif'
           ctx.fillText(f.title, 92, y, 480)
-          ctx.fillStyle = '#A9CFE0'
+          ctx.fillStyle = world.air[1]
           ctx.font = '400 28px "Instrument Sans", sans-serif'
           const said = f.note.trim() || f.parentLabels.join(' + ')
           ctx.fillText(wrap(ctx, said, WIDE - 680, 1)[0], 600, y)

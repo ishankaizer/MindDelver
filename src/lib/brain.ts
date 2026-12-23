@@ -1,5 +1,6 @@
 import { BRAIN, FUSIONS } from './brainData'
 import type { FacetId } from './facets'
+import { bridge, cross, reachOf, type Crossing } from './connect'
 import { chooseSenses, parseSenses } from './senses'
 import { provoke, type Ingredient } from './provoke'
 import { clean, queryAll, type DatamuseWord } from './sources/datamuse'
@@ -30,8 +31,7 @@ const key = (label: string) => label.toLowerCase().trim()
 
 /** Datamuse accepts at most five topic words to bias a query with. */
 function topicsFor(ctx: Context): string {
-  const briefWords = ctx.brief
-    .toLowerCase()
+  const briefWords = plainly(ctx.brief.toLowerCase())
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 2 && !STOPWORDS.has(w))
@@ -216,6 +216,8 @@ export type FusionResult = {
   title: string
   body: string
   crossings: string[]
+  /** why each of those words is on the crossing, in step with them */
+  whys: string[]
   /** the word this concept is queried by when it is mixed again */
   term: string
   /** short design provocations built out of the ingredients */
@@ -227,16 +229,6 @@ export type FusionResult = {
 }
 
 export type MixInput = Ingredient & { query: string }
-
-async function relatedSet(term: string): Promise<DatamuseWord[]> {
-  const lists = await queryAll([
-    { rel_trg: term, max: 80 },
-    { ml: term, max: 60 },
-    { rel_jjb: term, max: 40 },
-    { rel_jja: term, max: 40 },
-  ])
-  return lists.flat()
-}
 
 /** What the tree already knows about an ingredient, topped up only if it knows nothing. */
 async function enrich(i: MixInput): Promise<MixInput> {
@@ -261,38 +253,28 @@ export async function fuse(inputs: MixInput[], ctx: Context): Promise<FusionResu
 
   const exact = FUSIONS[[...labels.map(key)].sort().join('+')]
 
-  const [ingredients, sets] = await Promise.all([
+  const heads = terms.map(headWord)
+  const [ingredients, settled] = await Promise.all([
     Promise.all(inputs.map(enrich)),
-    Promise.allSettled(
-      terms.map(async (t) => {
-        const words = await relatedSet(headWord(t))
-        return new Map(
-          clean(words, { against: terms, limit: 200 }).map((w, i) => [w, 200 - i]),
-        )
-      }),
-    ),
+    Promise.allSettled(heads.map((h) => reachOf(h, [...terms, ...heads]))),
   ])
+  const sides = settled.flatMap((r, i) =>
+    r.status === 'fulfilled' ? [{ name: labels[i], term: heads[i], reach: r.value }] : [],
+  )
 
-  const tally = new Map<string, { hits: number; score: number }>()
-  for (const set of sets) {
-    if (set.status === 'rejected') continue
-    for (const [word, score] of set.value) {
-      const cur = tally.get(word) ?? { hits: 0, score: 0 }
-      cur.hits += 1
-      cur.score += score
-      tally.set(word, cur)
-    }
+  let found: Crossing[] = cross(sides)
+  // too little in common to work with, so look for a stepping stone instead
+  if (found.length < 2 && sides.length >= 2) {
+    const more = await bridge(sides[0], sides[1]).catch(() => [])
+    found = [...found, ...more.filter((m) => !found.some((f) => f.word === m.word))]
   }
-
-  const crossings = [...tally.entries()]
-    .filter(([, v]) => v.hits >= 2)
-    .sort((a, b) => b[1].hits - a[1].hits || b[1].score - a[1].score)
-    .slice(0, 7)
-    .map(([w]) => w)
+  const crossings = found.map((c) => c.word)
+  const whys = found.map((c) => c.why)
 
   const moves = provoke(ingredients, object, crossings, 0)
   const base = {
     crossings,
+    whys,
     moves,
     ingredients: ingredients.map(({ label, parts, qualities }) => ({ label, parts, qualities })),
   }
@@ -310,7 +292,7 @@ export async function fuse(inputs: MixInput[], ctx: Context): Promise<FusionResu
   }
 
   if (crossings.length === 0) {
-    const reached = sets.some((s) => s.status === 'fulfilled')
+    const reached = sides.length > 0
     return {
       title: labels.join(' \u00d7 '),
       body: reached
@@ -324,34 +306,43 @@ export async function fuse(inputs: MixInput[], ctx: Context): Promise<FusionResu
 
   return {
     title: crossings[0],
-    body: `The one word all of these already pull toward is ${crossings[0]}.`,
+    body: `${whys[0][0].toUpperCase()}${whys[0].slice(1)}.`,
     ...base,
     term,
     written: false,
   }
 }
 
+/** Accents off, for the word source, which only knows the plain spelling. The label keeps them. */
+export const plainly = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '')
+
+const MOST_LIMBS = 7
+
+/**
+ * The words in a brief worth growing from, in the order they were said.
+ *
+ * It used to stop at four, shred anything with an accent in it, and drop a word
+ * that happened to sit inside another one, so "art for a party" lost its art.
+ */
 export function seedTerms(brief: string): string[] {
-  const lower = brief.toLowerCase()
-  const hits = Object.keys(BRAIN)
-    .filter((k) => lower.includes(k))
-    .sort((a, b) => b.length - a.length)
-
-  const picked: string[] = []
-  for (const h of hits) {
-    if (picked.some((p) => p.includes(h))) continue
-    picked.push(h)
-  }
-
-  const words = lower
-    .replace(/[^a-z0-9\s]/g, ' ')
+  const words = brief
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s'-]/gu, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 2 && !STOPWORDS.has(w))
+    .map((w) => w.replace(/^['-]+|['-]+$/g, '').replace(/'s$/, ''))
+    .filter(Boolean)
+  const said = ` ${words.join(' ')} `
 
-  const unique: string[] = []
-  for (const w of [...picked, ...words]) {
-    if (unique.some((u) => u === w || u.includes(w))) continue
-    unique.push(w)
-  }
-  return unique.slice(0, 4)
+  // phrases somebody wrote branches for by hand, matched whole
+  const known = Object.keys(BRAIN)
+    .filter((k) => k.includes(' ') && said.includes(` ${k} `))
+    .sort((a, b) => b.length - a.length)
+  const inside = new Set(known.flatMap((k) => k.split(' ')))
+
+  const picked = [
+    ...known,
+    ...words.filter((w) => !inside.has(w) && !STOPWORDS.has(w) && (w.length > 2 || /[^a-z0-9]/.test(w))),
+  ]
+  const at = (t: string) => said.indexOf(` ${t} `)
+  return [...new Set(picked)].sort((a, b) => at(a) - at(b)).slice(0, MOST_LIMBS)
 }

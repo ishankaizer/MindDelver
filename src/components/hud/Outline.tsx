@@ -14,6 +14,8 @@ export function Outline() {
   const select = useGraph((s) => s.select)
   const grow = useGraph((s) => s.grow)
   const toggleMix = useGraph((s) => s.toggleMix)
+  const plantFrom = useGraph((s) => s.plantFrom)
+  const prune = useGraph((s) => s.prune)
   const [find, setFind] = useState('')
   const tree = useRef<HTMLUListElement>(null)
 
@@ -43,14 +45,30 @@ export function Outline() {
 
   return (
     <div className="outline">
-      <input
-        type="search"
-        value={find}
-        onChange={(e) => setFind(e.target.value)}
-        placeholder="find an idea..."
-        aria-label="find an idea"
-      />
-      {rows.length === 0 ? <p className="log__empty">nothing here says that.</p> : null}
+      <form
+        className="refs__find"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const word = find.trim()
+          if (!word) return
+          setFind('')
+          plantFrom(word)
+        }}
+      >
+        <input
+          type="search"
+          value={find}
+          maxLength={60}
+          onChange={(e) => setFind(e.target.value)}
+          placeholder="find an idea, or add your own"
+          aria-label="find an idea, or add your own"
+          enterKeyHint="done"
+        />
+        {find.trim() ? <button type="submit">add</button> : null}
+      </form>
+      {rows.length === 0 && find.trim() ? (
+        <p className="log__empty">nothing here says that. add it and it grows off the middle.</p>
+      ) : null}
       <ul ref={tree} role="tree" aria-label="every idea in this dive">
         {rows.map((n, i) => (
           <li
@@ -82,6 +100,15 @@ export function Outline() {
               } else if (e.key === 'Enter' || e.key === ' ') {
                 select(n.id)
                 void grow(n.id)
+              } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                if (e.repeat) return
+                // the row goes, so the one above it takes over, rather than nobody
+                const beside = rows[i - 1]?.id
+                prune(n.id)
+                if (beside) {
+                  select(beside)
+                  tree.current?.querySelector<HTMLElement>(`[data-id="${beside}"]`)?.focus()
+                }
               } else return
               e.preventDefault()
               e.stopPropagation()

@@ -57,7 +57,11 @@ async function fetchWords(url: string): Promise<DatamuseWord[]> {
   try {
     const res = await fetch(url, { signal: abort.signal })
     if (!res.ok) throw new SourceDown(`datamuse ${res.status}`)
-    return (await res.json()) as DatamuseWord[]
+    // a hotel's login page also answers 200, and once cached it was a word with
+    // no meanings for the rest of the session
+    const words: unknown = await res.json()
+    if (!Array.isArray(words)) throw new SourceDown('not a list of words')
+    return words.filter((w): w is DatamuseWord => typeof w?.word === 'string')
   } catch (err) {
     throw err instanceof SourceDown ? err : new SourceDown(String(err))
   } finally {

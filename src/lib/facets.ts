@@ -10,39 +10,39 @@ export type Facet = {
 export const FACETS: Record<FacetId, Facet> = {
   sense: {
     id: 'sense',
-    label: 'means',
+    label: 'meaning',
     color: '#EADCC8',
-    blurb: 'every thing the word can mean',
+    blurb: 'one of the things the word can mean',
   },
   kind: {
     id: 'kind',
-    label: 'kinds',
+    label: 'kind of thing',
     color: '#4FD99A',
-    blurb: 'narrower and wider than it',
+    blurb: 'a narrower or wider version of it',
   },
   quality: {
     id: 'quality',
-    label: 'qualities',
+    label: 'how it is',
     color: '#FF6F9F',
-    blurb: 'how it gets described',
+    blurb: 'a word people use to describe it',
   },
   part: {
     id: 'part',
-    label: 'parts',
+    label: 'part of it',
     color: '#FF9247',
-    blurb: 'what it is made of, what it belongs to',
+    blurb: 'something it is made of, or belongs to',
   },
   context: {
     id: 'context',
-    label: 'nearby',
+    label: 'brings to mind',
     color: '#A97BF0',
-    blurb: 'what it drags in, read against your brief',
+    blurb: 'what it leads to, with your brief in mind',
   },
   sideways: {
     id: 'sideways',
-    label: 'sideways',
+    label: 'wild card',
     color: '#DCE85C',
-    blurb: 'the same word ignoring your brief',
+    blurb: 'what it leads to if your brief is ignored',
   },
 }
 

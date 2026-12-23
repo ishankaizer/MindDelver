@@ -25,6 +25,8 @@ export type Pin = {
   source: string
   /** what was being looked for when this was kept */
   query: string
+  /** a line about it, for the things that are read rather than looked at */
+  about?: string
 }
 
 export type Dive = {
@@ -53,6 +55,8 @@ type PackedFusion = {
   t: string
   b: string
   c: string[]
+  /** why each crossing is one, in step with them */
+  y?: string[]
   k: string
   m: string[]
   g: Ingredient[]
@@ -113,6 +117,7 @@ export function packDive(dive: Dive): PackedDive {
         l: f.parentLabels,
         x: round(f.position, 100),
       }
+      if (f.whys.length) out.y = f.whys
       if (f.written) out.w = 1
       if (f.note) out.o = f.note
       return out
@@ -221,6 +226,7 @@ export function unpackDive(raw: unknown): Dive | null {
       title: text(f.t, 200),
       body: text(f.b, 2000),
       crossings: texts(f.c, 12),
+      whys: texts(f.y, 12),
       term: text(f.k, 200) || text(f.t, 200),
       moves: texts(f.m, 6),
       ingredients: (Array.isArray(f.g) ? f.g : []).slice(0, 3).map((g) => ({
@@ -242,7 +248,7 @@ export function unpackDive(raw: unknown): Dive | null {
   for (const r of Array.isArray(p.r) ? p.r.slice(0, 300) : []) {
     const thumb = web(r?.thumb)
     const link = web(r?.link)
-    if (!thumb || !link || typeof r.id !== 'string') continue
+    if (!link || (!thumb && !r.about) || typeof r.id !== 'string') continue
     pins.push({
       id: r.id,
       title: text(r.title, 300),
@@ -252,6 +258,7 @@ export function unpackDive(raw: unknown): Dive | null {
       link,
       source: text(r.source, 60),
       query: text(r.query, 200),
+      ...(r.about ? { about: text(r.about, 400) } : {}),
     })
   }
 
@@ -312,11 +319,10 @@ export async function decodeDive(code: string): Promise<Dive | null> {
 
 /* ---------- the shelf ---------- */
 
-export type Shelved = { id: string; brief: string; ideas: number; concepts: number; at: number }
+export type Shelved = { id: string; brief: string; world: WorldId; ideas: number; concepts: number; at: number }
 
-const INDEX = 'divien.dives'
+export const INDEX = 'divien.dives'
 const slot = (id: string) => `divien.dive.${id}`
-const SHELF_SIZE = 60
 
 function read<T>(key: string): T | null {
   try {
@@ -329,26 +335,38 @@ function read<T>(key: string): T | null {
 
 export function shelf(): Shelved[] {
   const list = read<Shelved[]>(INDEX)
-  return Array.isArray(list) ? list : []
+  return Array.isArray(list)
+    ? list
+        .filter((d) => d && typeof d.id === 'string' && typeof d.brief === 'string')
+        .map((d) => ({ ...d, world: isWorld(d.world) ? d.world : 'reef' }))
+    : []
 }
 
-/** False when the browser refused to keep it, which the person needs to hear about. */
-export function shelve(id: string, dive: Dive): boolean {
+/** When this dive was last written, by whichever tab wrote it. */
+export const stampOf = (id: string): number => shelf().find((d) => d.id === id)?.at ?? 0
+
+/**
+ * The time it was written, or 0 when the browser refused, which the person needs
+ * to hear about. Nothing old is thrown out to make room: it used to keep sixty
+ * and drop the sixty-first without a word, which is not a thing to do to somebody.
+ */
+export function shelve(id: string, dive: Dive): number {
+  const list = shelf()
+  const at = Math.max(Date.now(), (list.find((d) => d.id === id)?.at ?? 0) + 1)
   const entry: Shelved = {
     id,
     brief: dive.brief,
+    world: dive.world,
     ideas: Object.keys(dive.nodes).length - 1,
     concepts: dive.fusions.length,
-    at: Date.now(),
+    at,
   }
-  const list = [entry, ...shelf().filter((d) => d.id !== id)]
   try {
-    for (const old of list.slice(SHELF_SIZE)) localStorage.removeItem(slot(old.id))
     localStorage.setItem(slot(id), JSON.stringify(packDive(dive)))
-    localStorage.setItem(INDEX, JSON.stringify(list.slice(0, SHELF_SIZE)))
-    return true
+    localStorage.setItem(INDEX, JSON.stringify([entry, ...list.filter((d) => d.id !== id)]))
+    return at
   } catch {
-    return false
+    return 0
   }
 }
 

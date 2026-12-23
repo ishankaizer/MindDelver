@@ -9,7 +9,7 @@ const Water = lazy(() => import('./components/Water'))
 /**
  * No WebGL, a lost context or a chunk that would not download. The words, the
  * mix and the logbook need none of that, so they carry on over plain water and
- * the map stands in for the coral.
+ * the list of ideas stands in for the scene.
  */
 class Drained extends Component<{ children: ReactNode }, { dry: boolean }> {
   state = { dry: false }
@@ -18,7 +18,7 @@ class Drained extends Component<{ children: ReactNode }, { dry: boolean }> {
   }
   componentDidCatch() {
     const s = useGraph.getState()
-    s.say('this browser could not draw the reef. everything still works from the map.')
+    s.say('this browser could not draw the world. everything still works from here.')
     s.openLog('map')
     useGraph.subscribe((now, prev) => {
       if (now.diveId && now.diveId !== prev.diveId) now.openLog('map')

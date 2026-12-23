@@ -1,102 +1,73 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { FACETS, FACET_ORDER } from '../lib/facets'
+import { setSound, soundIsOn } from '../lib/sound'
+import { getLlmKey, llmProblem, setLlmKey } from '../lib/sources/llm'
 import { usePointerCoarse } from '../lib/usePointerCoarse'
-import { setSound } from '../lib/sound'
 import { PIXEL_GRADES, useGraph } from '../store/useGraph'
 
-function Key({ children }: { children: React.ReactNode }) {
-  return <kbd className="key">{children}</kbd>
-}
+const KEYS: [string[], string][] = [
+  [['drag'], 'look around'],
+  [['scroll'], 'closer, or further out'],
+  [['arrows'], 'walk from idea to idea'],
+  [['enter'], 'branch out what is selected'],
+  [['m'], 'put it in the mix, or shift-click it'],
+  [['c'], 'cross what is in the mix'],
+  [['del'], 'cut it'],
+  [['z'], 'undo a cut'],
+  [['f'], 'see all of it'],
+  [['l'], 'your ideas as a list'],
+  [['r'], 'references for what is selected'],
+]
 
-type Row = { keys: React.ReactNode[]; text: string }
-
-function sections(coarse: boolean): { title: string; note?: string; rows: Row[] }[] {
-  return [
-    {
-      title: 'moving',
-      rows: coarse
-        ? [
-            { keys: ['drag'], text: 'one finger swims around the reef' },
-            { keys: ['pinch'], text: 'closer, or further out' },
-            { keys: ['whole coral'], text: 'step back and see all of it' },
-            { keys: ['tap water'], text: 'let go of whatever is selected' },
-          ]
-        : [
-            { keys: ['drag'], text: 'swim around the reef' },
-            { keys: ['scroll'], text: 'closer, or further out' },
-            { keys: ['right-drag'], text: 'slide the view sideways' },
-            { keys: ['f'], text: 'step back and see the whole coral' },
-            { keys: ['arrows'], text: 'walk from idea to idea' },
-            { keys: ['esc'], text: 'let go of whatever is selected' },
-          ],
-    },
-    {
-      title: 'growing',
-      note: 'every node splits six ways at once, one per facet. that is the whole point: you cannot go narrow by accident.',
-      rows: coarse
-        ? [
-            { keys: ['tap'], text: 'select a node and branch it out' },
-            { keys: ['branch out'], text: 'the same, from the card at the bottom' },
-            { keys: ['prune'], text: 'cut a branch off. undo puts it back' },
-          ]
-        : [
-            { keys: ['hover'], text: 'read a node that has no label yet' },
-            { keys: ['click'], text: 'select it, and branch it out' },
-            { keys: ['enter'], text: 'branch out whatever is selected' },
-            { keys: ['del'], text: 'prune it, and everything under it' },
-            { keys: ['z'], text: 'undo a prune' },
-          ],
-    },
-    {
-      title: 'combining',
-      note: 'the mix is where two or three branches get crossed into one concept. pick things that do not obviously belong together. a concept can go back in the mix.',
-      rows: coarse
-        ? [
-            { keys: ['add to mix'], text: 'on the card, after selecting a node' },
-            { keys: ['hold'], text: 'a long press does the same, straight on the node' },
-            { keys: ['combine'], text: 'cross what is in the mix' },
-            { keys: ['clear'], text: 'empty the mix' },
-          ]
-        : [
-            { keys: ['shift', 'click'], text: 'drop a node into the mix' },
-            { keys: ['right-click'], text: 'same thing, without the shift' },
-            { keys: ['m'], text: 'drop the selected node in' },
-            { keys: ['c'], text: 'combine what is in the mix' },
-            { keys: ['x'], text: 'empty the mix' },
-          ],
-    },
-    {
-      title: 'keeping',
-      note: 'every dive saves itself in this browser. the logbook has your concepts, picture references, and the whole coral as a list.',
-      rows: coarse
-        ? [
-            { keys: ['logbook'], text: 'concepts, references, map' },
-            { keys: ['copy link'], text: 'in the logbook, to send a dive to someone' },
-            { keys: ['pixel'], text: 'how pixelated the water is' },
-          ]
-        : [
-            { keys: ['l'], text: 'open the logbook' },
-            { keys: ['r'], text: 'find pictures of what is selected' },
-            { keys: ['p'], text: 'pixel grade: pixel, soft, clean' },
-            { keys: ['n'], text: 'start a new brief' },
-            { keys: ['?'], text: 'open and close this' },
-          ],
-    },
-  ]
+function ModelKey() {
+  const [value, setValue] = useState(getLlmKey)
+  const [kept, setKept] = useState(getLlmKey)
+  const problem = kept ? llmProblem() : ''
+  return (
+    <form
+      className="settings__key"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setLlmKey(value)
+        setKept(getLlmKey())
+      }}
+    >
+      <label htmlFor="model-key">
+        model key <span>optional. with a Gemini or Anthropic key, a model writes the concepts. it stays in this browser.</span>
+      </label>
+      <div>
+        <input
+          id="model-key"
+          type="password"
+          autoComplete="off"
+          value={value}
+          placeholder="paste a key"
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <button type="submit" disabled={value.trim() === kept}>
+          {kept && value.trim() === kept ? 'saved' : value.trim() ? 'save' : kept ? 'remove' : 'save'}
+        </button>
+      </div>
+      {problem ? <p className="detail__trouble">{problem}.</p> : null}
+    </form>
+  )
 }
 
 export function Guide() {
   const open = useGraph((s) => s.guideOpen)
   const setOpen = useGraph((s) => s.setGuideOpen)
+  const grade = useGraph((s) => s.pixelGrade)
+  const setGrade = useGraph((s) => s.setPixelGrade)
   const coarse = usePointerCoarse()
-  const SECTIONS = sections(coarse)
-  const close = useRef<HTMLButtonElement>(null)
+  const [sound, setOn] = useState(soundIsOn)
+  const panel = useRef<HTMLDivElement>(null)
 
   // focus goes in with it and comes back out to wherever it was
   useEffect(() => {
     if (!open) return
     const before = document.activeElement as HTMLElement | null
-    close.current?.focus({ preventScroll: true })
+    panel.current?.querySelector('button')?.focus({ preventScroll: true })
     return () => before?.focus?.({ preventScroll: true })
   }, [open])
 
@@ -108,122 +79,98 @@ export function Guide() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.2 }}
           onClick={() => setOpen(false)}
         >
-          <motion.div
+          <div
+            ref={panel}
             className="guide__panel"
             role="dialog"
             aria-modal="true"
-            aria-label="controls"
-            onKeyDown={(e) => {
-              // the close button is the only stop in here, so tab has nowhere to go
-              if (e.key === 'Tab') e.preventDefault()
-            }}
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.99 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            aria-label="help and settings"
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key !== 'Tab') return
+              const stops = [...(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input') ?? [])]
+              const edge = e.shiftKey ? stops[0] : stops[stops.length - 1]
+              if (document.activeElement !== edge) return
+              e.preventDefault()
+              ;(e.shiftKey ? stops[stops.length - 1] : stops[0])?.focus()
+            }}
           >
             <header className="guide__head">
-              <h2>how to dive</h2>
-              <button ref={close} onClick={() => setOpen(false)}>
-                close
-              </button>
+              <h2>how this works</h2>
+              <button onClick={() => setOpen(false)}>close</button>
             </header>
 
-            <p className="guide__lede">
-              plant a brief, let it branch, then cross branches that have no business
-              together. the breadth is the tool. the mix is the payoff.
-            </p>
+            <ol className="guide__steps">
+              <li>{coarse ? 'tap' : 'click'} an idea and it branches six ways.</li>
+              <li>put two that do not belong together in the mix{coarse ? '. holding one down does it too' : ''}.</li>
+              <li>cross them, and write down what you see.</li>
+            </ol>
 
             <div className="guide__grid">
-              {SECTIONS.map((s) => (
-                <section key={s.title} className="guide__section">
-                  <h3>{s.title}</h3>
-                  {s.note ? <p className="guide__note">{s.note}</p> : null}
-                  <ul>
-                    {s.rows.map((r) => (
-                      <li key={r.text}>
-                        <span className="guide__keys">
-                          {r.keys.map((k, i) => (
-                            <Key key={i}>{k}</Key>
-                          ))}
-                        </span>
-                        <span>{r.text}</span>
+              <section>
+                <h3>what the colours are</h3>
+                <ul className="legend">
+                  {FACET_ORDER.map((f) => (
+                    <li key={f}>
+                      <span className="dot" style={{ background: FACETS[f].color }} />
+                      <b>{FACETS[f].label}</b>
+                      <span>{FACETS[f].blurb}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <section className="settings">
+                <h3>settings</h3>
+                <div>
+                  <span>sound</span>
+                  <button
+                    aria-pressed={sound}
+                    onClick={() => {
+                      setSound(!sound)
+                      setOn(!sound)
+                    }}
+                  >
+                    {sound ? 'on' : 'off'}
+                  </button>
+                </div>
+                <div>
+                  <span>pixels</span>
+                  <span className="settings__pick">
+                    {PIXEL_GRADES.map((g, i) => (
+                      <button key={g.name} aria-pressed={i === grade} onClick={() => setGrade(i)}>
+                        {g.name}
+                      </button>
+                    ))}
+                  </span>
+                </div>
+                <ModelKey />
+              </section>
+
+              {coarse ? null : (
+                <section>
+                  <h3>keys</h3>
+                  <ul className="guide__keys">
+                    {KEYS.map(([keys, text]) => (
+                      <li key={text}>
+                        {keys.map((k) => (
+                          <kbd key={k} className="key">
+                            {k}
+                          </kbd>
+                        ))}
+                        <span>{text}</span>
                       </li>
                     ))}
                   </ul>
                 </section>
-              ))}
+              )}
             </div>
-          </motion.div>
+          </div>
         </motion.div>
       ) : null}
     </AnimatePresence>
-  )
-}
-
-/**
- * The always-on strip. It carries only the three moves that make the loop work;
- * everything else lives behind the guide. A tool nobody can find the verbs of
- * is a demo, not a tool.
- */
-export function ControlBar() {
-  const setOpen = useGraph((s) => s.setGuideOpen)
-  const grade = useGraph((s) => s.pixelGrade)
-  const setGrade = useGraph((s) => s.setPixelGrade)
-  const showAll = useGraph((s) => s.showAll)
-  const coarse = usePointerCoarse()
-  const [sound, setOn] = useState(false)
-
-  return (
-    <div className="controlbar">
-      <span className="controlbar__item">
-        <Key>{coarse ? 'tap' : 'click'}</Key> branch out
-      </span>
-      <span className="controlbar__sep" />
-      <span className="controlbar__item">
-        {coarse ? (
-          <>
-            <Key>hold</Key> add to the mix
-          </>
-        ) : (
-          <>
-            <Key>shift</Key>
-            <Key>click</Key> add to the mix
-          </>
-        )}
-      </span>
-      <span className="controlbar__sep" />
-      <span className="controlbar__item">
-        <Key>drag</Key> swim
-      </span>
-      <span className="controlbar__sep" />
-      <button className="controlbar__more" onClick={showAll}>
-        whole coral <Key>f</Key>
-      </button>
-      <button
-        className="controlbar__grade"
-        aria-pressed={sound}
-        onClick={() => {
-          setSound(!sound)
-          setOn(!sound)
-        }}
-      >
-        {sound ? 'sound on' : 'sound off'}
-      </button>
-      <button
-        className="controlbar__grade"
-        onClick={() => setGrade((grade + 1) % PIXEL_GRADES.length)}
-        title="pixel grade"
-      >
-        {PIXEL_GRADES[grade].name}
-      </button>
-      <button className="controlbar__more" onClick={() => setOpen(true)}>
-        controls <Key>?</Key>
-      </button>
-    </div>
   )
 }
