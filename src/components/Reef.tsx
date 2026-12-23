@@ -150,6 +150,7 @@ const DRIFT_VERT = /* glsl */ `
   uniform float uRise;
   uniform float uSpan;
   uniform float uBase;
+  uniform float uDpr;
   attribute float aSeed;
   varying float vFade;
 
@@ -163,7 +164,8 @@ const DRIFT_VERT = /* glsl */ `
 
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = uSize * (28.0 / -mv.z);
+    // sized in CSS pixels, then never smaller than one cell of the grid
+    gl_PointSize = max(1.0, uSize * uDpr * (28.0 / -mv.z));
     // fade in at birth and out at the top, so nothing ever pops
     vFade = smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.72, life);
   }
@@ -231,8 +233,10 @@ function Drift({
 
   useEffect(() => () => geometry.dispose(), [geometry])
 
-  useFrame(({ clock }) => {
-    if (ref.current) ref.current.uniforms.uTime.value = clock.elapsedTime
+  useFrame(({ clock, gl }) => {
+    if (!ref.current) return
+    ref.current.uniforms.uTime.value = clock.elapsedTime
+    ref.current.uniforms.uDpr.value = gl.getPixelRatio()
   })
 
   return (
@@ -245,6 +249,7 @@ function Drift({
           uRise: { value: rise },
           uSpan: { value: span },
           uBase: { value: base },
+          uDpr: { value: 1 },
           uColor: { value: new THREE.Color(color) },
           uOpacity: { value: opacity },
           uRing: { value: ring },

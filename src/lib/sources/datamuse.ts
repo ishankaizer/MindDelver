@@ -20,6 +20,8 @@ export type Query = {
   rel_trg?: string
   rel_syn?: string
   rel_ant?: string
+  rel_rhy?: string
+  sl?: string
   topics?: string
   md?: string
   max?: number
@@ -35,12 +37,44 @@ export function query(q: Query): Promise<DatamuseWord[]> {
 
   let hit = cache.get(url)
   if (!hit) {
-    hit = fetch(url)
-      .then((r) => (r.ok ? (r.json() as Promise<DatamuseWord[]>) : []))
-      .catch(() => [] as DatamuseWord[])
+    hit = fetchWords(url)
     cache.set(url, hit)
+    // a failure is never an answer. Leaving it cached would turn one dropped
+    // request into a word that has no meanings for the rest of the session
+    hit.catch(() => cache.delete(url))
   }
   return hit
+}
+
+/** The word source could not be reached, which is not the same as it having nothing. */
+export class SourceDown extends Error {}
+
+const TIMEOUT_MS = 9000
+
+async function fetchWords(url: string): Promise<DatamuseWord[]> {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch(url, { signal: abort.signal })
+    if (!res.ok) throw new SourceDown(`datamuse ${res.status}`)
+    return (await res.json()) as DatamuseWord[]
+  } catch (err) {
+    throw err instanceof SourceDown ? err : new SourceDown(String(err))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Many queries, tolerating some of them failing. Only when every one fails is
+ * the source actually down, and that is worth telling someone about.
+ */
+export async function queryAll(qs: Query[]): Promise<DatamuseWord[][]> {
+  const settled = await Promise.allSettled(qs.map(query))
+  if (settled.length > 0 && settled.every((r) => r.status === 'rejected')) {
+    throw new SourceDown('every query failed')
+  }
+  return settled.map((r) => (r.status === 'fulfilled' ? r.value : []))
 }
 
 /**

@@ -38,16 +38,27 @@ function extractJson(text: string): { title: string; body: string } | null {
   return null
 }
 
+/** Why the last call failed, so a bad key does not look like a key that works. */
+let problem = ''
+export const llmProblem = () => problem
+
+function refusal(status: number): string {
+  if (status === 400 || status === 401 || status === 403) return 'the key was refused'
+  if (status === 429) return 'the key is out of quota'
+  return `the model answered with an error (${status})`
+}
+
 async function callGemini(apiKey: string, prompt: string): Promise<string | null> {
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    // the alias, not a numbered model: numbered ones get switched off
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
     {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
     },
   )
-  if (!res.ok) return null
+  if (!res.ok) throw new Error(refusal(res.status))
   const json = await res.json()
   return json?.candidates?.[0]?.content?.parts?.[0]?.text ?? null
 }
@@ -67,7 +78,7 @@ async function callAnthropic(apiKey: string, prompt: string): Promise<string | n
       messages: [{ role: 'user', content: prompt }],
     }),
   })
-  if (!res.ok) return null
+  if (!res.ok) throw new Error(refusal(res.status))
   const json = await res.json()
   return json?.content?.[0]?.text ?? null
 }
@@ -94,8 +105,11 @@ Reply with only JSON: {"title": "3 to 5 word name", "body": "the description"}`
     const text = apiKey.startsWith('sk-ant-')
       ? await callAnthropic(apiKey, prompt)
       : await callGemini(apiKey, prompt)
-    return text ? extractJson(text) : null
-  } catch {
+    const concept = text ? extractJson(text) : null
+    problem = concept ? '' : 'the model answered, but not with a concept'
+    return concept
+  } catch (err) {
+    problem = err instanceof Error && !(err instanceof TypeError) ? err.message : 'the model could not be reached'
     return null
   }
 }

@@ -7,8 +7,11 @@ import * as THREE from 'three'
 import { deconflictLabels } from '../lib/labels'
 import { createRimMaterial } from '../lib/rim'
 import { SEA, rng } from '../lib/sea'
-import { PIXEL_GRADES, SEED_ID, useGraph, worldPosition } from '../store/useGraph'
+import { develop } from '../lib/shutter'
+import type { Cell } from '../lib/cell'
+import { PIXEL_GRADES, SEED_ID, useGraph } from '../store/useGraph'
 import { Atmosphere } from './Atmosphere'
+import { CameraRig } from './CameraRig'
 import { FLOOR_Y, Reef } from './Reef'
 import { Limb } from './Limb'
 import { FusionLayer } from './FusionLayer'
@@ -28,39 +31,6 @@ function usePrefersReducedMotion() {
 }
 
 type Controls = { target: THREE.Vector3; update: () => void } | null
-
-/** Keeps the whole coral in frame for a moment after it grows, then gives control back. */
-function AutoFrame() {
-  const nodes = useGraph((s) => s.nodes)
-  const controls = useThree((s) => s.controls) as unknown as Controls
-  const camera = useThree((s) => s.camera)
-  const untilRef = useRef(0)
-
-  const fit = useMemo(() => {
-    const ids = Object.keys(nodes)
-    if (ids.length === 0) return { center: new THREE.Vector3(0, 6, 0), radius: 5 }
-    const box = new THREE.Box3().setFromPoints(ids.map((id) => worldPosition(nodes, id)))
-    const center = box.getCenter(new THREE.Vector3())
-    const radius = Math.max(4.5, box.getSize(new THREE.Vector3()).length() / 2)
-    return { center, radius }
-  }, [nodes])
-
-  useEffect(() => {
-    untilRef.current = performance.now() + 1700
-  }, [fit])
-
-  useFrame(() => {
-    if (!controls || performance.now() > untilRef.current) return
-    controls.target.lerp(fit.center, 0.035)
-    const offset = camera.position.clone().sub(controls.target)
-    const want = fit.radius * 1.95 + 4
-    offset.setLength(THREE.MathUtils.lerp(offset.length(), want, 0.035))
-    camera.position.copy(controls.target).add(offset)
-    controls.update()
-  })
-
-  return null
-}
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
 
@@ -217,9 +187,38 @@ function LabelDeconflict() {
   return null
 }
 
+/** Registered after the composer's own turn, so the finished frame is still there to copy. */
+function Shutter() {
+  useFrame(({ gl }) => develop(gl.domElement), 2)
+  return null
+}
+
 const NO_IDS: string[] = []
 
-export function Scene() {
+/**
+ * The reef steps back as the ideas come forward.
+ *
+ * On arrival it should be the loudest thing on screen, because there is nothing
+ * else to look at. Forty branches in, it is competing with the work. The water
+ * simply thickens with the size of the coral, and since the coral is the one
+ * thing that ignores the fog, everything that is not an idea sinks into blue.
+ */
+const CLEAR = 0.01
+const THICK = 0.021
+
+function Hush() {
+  const count = useGraph((s) => Object.keys(s.nodes).length)
+  const scene = useThree((s) => s.scene)
+  useFrame((_, delta) => {
+    const fog = scene.fog as THREE.FogExp2 | null
+    if (!fog) return
+    const want = THREE.MathUtils.lerp(CLEAR, THICK, THREE.MathUtils.smoothstep(count, 4, 44))
+    fog.density += (want - fog.density) * (1 - Math.exp(-delta * 0.9))
+  })
+  return null
+}
+
+export function Scene({ cell }: { cell: Cell }) {
   const rootIds = useGraph((s) => s.nodes[SEED_ID]?.childIds) ?? NO_IDS
   const grade = useGraph((s) => PIXEL_GRADES[s.pixelGrade])
 
@@ -233,7 +232,7 @@ export function Scene() {
       {rootIds.map((id) => (
         <Limb key={id} id={id} />
       ))}
-      <FusionLayer />
+      <FusionLayer cell={cell} />
 
       <OrbitControls
         makeDefault
@@ -250,17 +249,24 @@ export function Scene() {
         // the stop is there to keep the camera out of the seabed
         maxPolarAngle={Math.PI * 0.62}
       />
-      <AutoFrame />
+      <CameraRig />
+      <Hush />
       <IdleDrift />
       <LabelDeconflict />
+      <Shutter />
 
-      <EffectComposer multisampling={2}>
+      {/* no smoothing on the grid: a blended edge quantises to a third colour that
+          belongs to neither side of it */}
+      <EffectComposer key={cell.pixelated ? 'grid' : 'clean'} multisampling={cell.pixelated ? 0 : 2}>
         <Bloom
           mipmapBlur
           luminanceThreshold={0.62}
           luminanceSmoothing={0.26}
           intensity={0.5}
           radius={0.7}
+          // each level doubles the reach, and a frame drawn at one pixel per
+          // cell is already several doublings smaller
+          levels={cell.pixelated ? 5 : 8}
         />
         {/* the composer forces NoToneMapping on the renderer, so the mapping
             has to happen here or the highlights blow out */}
@@ -268,7 +274,7 @@ export function Scene() {
         <Vignette offset={0.5} darkness={0.34} />
         {/* last, always: the point is to grid the finished frame, glow included */}
         <Pixelate
-          pixel={grade.pixel}
+          pixel={1}
           palette={grade.palette}
           dither={grade.dither}
           saturation={grade.saturation}

@@ -64,6 +64,8 @@ export function Limb({ id }: { id: string }) {
       roughness: 0.66,
       metalness: 0.0,
       envMapIntensity: 0.75,
+      // the coral is the one thing the water never swallows
+      fog: false,
     })
     m.defines = { USE_UV: '' }
     const uniforms = {
@@ -98,7 +100,7 @@ export function Limb({ id }: { id: string }) {
     uniforms.uFrom.value.set(parentFacet ? FACETS[parentFacet].color : SEED_COLOR)
     uniforms.uTo.value.set(FACETS[node.facet].color)
     material.emissive.set(FACETS[node.facet].color)
-    material.emissiveIntensity = 0.015
+    material.emissiveIntensity = 0.12
   }, [material, parentFacet, node?.facet])
 
   const quaternion = useMemo(() => (node ? quaternionTo(node.dir) : null), [node?.dir])

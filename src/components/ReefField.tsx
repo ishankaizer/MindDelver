@@ -14,7 +14,8 @@ import type { Atlas } from '../lib/atlas'
  * camera, swaying, fogging - is done in the vertex shader from a handful of
  * per-instance attributes that are uploaded once and never touched again.
  *
- * The only thing that changes per frame is a single float uniform: the clock.
+ * The only things that change per frame are two floats: the clock, and how far
+ * the camera is standing from what it is looking at.
  */
 
 const VERT = /* glsl */ `
@@ -31,6 +32,7 @@ const VERT = /* glsl */ `
   varying vec3 vTint;
   varying float vFlat;
   varying float vFogDepth;
+  varying float vHeight;
 
   void main() {
     vUv = aFrame.xy + uv * aFrame.zw;
@@ -48,6 +50,7 @@ const VERT = /* glsl */ `
     float lean = sin(uTime * 0.34 + aSway.x) * aSway.y * up;
 
     vec3 world = aPos + right * (position.x * aSize.x + lean) + vec3(0.0, up, 0.0);
+    vHeight = world.y;
     vec4 mv = modelViewMatrix * vec4(world, 1.0);
     vFogDepth = -mv.z;
     gl_Position = projectionMatrix * mv;
@@ -59,17 +62,33 @@ const FRAG = /* glsl */ `
   uniform vec3 fogColor;
   uniform float fogDensity;
   uniform float uSilhouetteFog;
+  uniform float uFocus;
 
   varying vec2 vUv;
   varying vec3 vTint;
   varying float vFlat;
   varying float vFogDepth;
+  varying float vHeight;
+
+  float bayer2(vec2 a) {
+    a = floor(a);
+    return fract(a.x * 0.5 + a.y * a.y * 0.75);
+  }
 
   void main() {
     vec4 texel = texture2D(uAtlas, vUv);
     // a hard cut-out, not blending: it keeps the pixel edge crisp and it means
     // nothing has to be depth-sorted, which is what lets this be one draw call
     if (texel.a < 0.5) discard;
+
+    // anything between the camera and the coral comes apart into dither before
+    // it can stand in the way: all of it when it is right against the glass,
+    // and further off only the parts tall enough to cover an idea
+    float close = smoothstep(9.0, 5.0, vFogDepth);
+    float before = smoothstep(uFocus * 0.95, uFocus * 0.7, vFogDepth);
+    float tall = smoothstep(-7.5, -4.0, vHeight);
+    float gone = max(close, before * tall);
+    if (gone > bayer2(gl_FragCoord.xy * 0.5) * 0.25 + bayer2(gl_FragCoord.xy)) discard;
 
     vec3 col = mix(texel.rgb * vTint, vTint, vFlat);
 
@@ -162,8 +181,11 @@ export function ReefField({
 
   useEffect(() => () => geometry.dispose(), [geometry])
 
-  useFrame(({ clock }) => {
-    if (material.current) material.current.uniforms.uTime.value = clock.elapsedTime
+  useFrame(({ clock, camera, controls }) => {
+    if (!material.current) return
+    const target = (controls as unknown as { target?: THREE.Vector3 } | null)?.target
+    material.current.uniforms.uTime.value = clock.elapsedTime
+    material.current.uniforms.uFocus.value = target ? camera.position.distanceTo(target) : 0
   })
 
   const uniforms = useMemo(
@@ -171,6 +193,7 @@ export function ReefField({
       uTime: { value: 0 },
       uAtlas: { value: atlas.texture },
       uSilhouetteFog: { value: silhouetteFog },
+      uFocus: { value: 0 },
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     }),
     [atlas, silhouetteFog],

@@ -28,6 +28,26 @@ export function seedDirection(index: number, total: number): THREE.Vector3 {
   return new THREE.Vector3(Math.cos(a), y, Math.sin(a)).normalize()
 }
 
+/**
+ * Where a late arrival at the seed should go: the middle of the widest gap.
+ * Re-running `seedDirection` with a bigger total drops the new limb almost on
+ * top of an old one, because the old ones do not move over to make room.
+ */
+export function gapDirection(taken: THREE.Vector3[], salt: number): THREE.Vector3 {
+  if (taken.length === 0) return seedDirection(0, 1)
+  const angles = taken.map((d) => Math.atan2(d.z, d.x)).sort((a, b) => a - b)
+  let best = angles[0] + Math.PI
+  let widest = 0
+  angles.forEach((a, i) => {
+    const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + Math.PI * 2
+    if (next - a > widest) {
+      widest = next - a
+      best = a + (next - a) / 2
+    }
+  })
+  return new THREE.Vector3(Math.cos(best), 0.3 + 0.7 * hash01(salt * 7.7), Math.sin(best)).normalize()
+}
+
 export function childDirection(
   parentDir: THREE.Vector3,
   index: number,

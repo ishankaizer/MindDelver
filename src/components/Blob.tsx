@@ -93,7 +93,7 @@ export function Blob({ node }: { node: IdeaNode }) {
     const material = mesh.material as THREE.MeshPhysicalMaterial
     const pulse = node.pending ? 0.55 + Math.sin(clock.elapsedTime * 6) * 0.35 : 0
     material.emissiveIntensity =
-      (node.grown ? 0.07 : 0.16) + pulse + (hovered || selected ? 0.18 : 0)
+      (node.grown ? 0.16 : 0.26) + pulse + (hovered || selected ? 0.18 : 0)
 
     const rim = rimMaterial.uniforms
     const rimColor = rim.uColor.value as THREE.Color
@@ -131,10 +131,10 @@ export function Blob({ node }: { node: IdeaNode }) {
       labelRef.current.style.opacity = String(opacity)
       // hide outright once faded, so a dim label cannot sit on top of a live one
       labelRef.current.style.visibility = opacity < 0.03 ? 'hidden' : 'visible'
-      const depthScale = Math.max(0.72, Math.pow(0.9, Math.max(0, node.depth - 1)))
+      const depthScale = Math.max(0.88, Math.pow(0.95, Math.max(0, node.depth - 1)))
       labelRef.current.style.setProperty(
         '--lscale',
-        String(THREE.MathUtils.clamp(15 / dist, 0.55, 1.2) * depthScale * (hovered ? 1.3 : 1)),
+        String(THREE.MathUtils.clamp(15 / dist, 0.84, 1.2) * depthScale * (hovered ? 1.3 : 1)),
       )
     }
   })
@@ -180,6 +180,7 @@ export function Blob({ node }: { node: IdeaNode }) {
             clearcoat={0.85}
             clearcoatRoughness={0.18}
             envMapIntensity={1.15}
+            fog={false}
             transparent
             opacity={node.empty ? 0.45 : 1}
           />
@@ -198,8 +199,10 @@ export function Blob({ node }: { node: IdeaNode }) {
             (selected ? ' is-selected' : '') +
             (inMix ? ' is-mixed' : '') +
             (node.pending ? ' is-pending' : '') +
-            (node.empty ? ' is-empty' : '')
+            (node.empty ? ' is-empty' : '') +
+            (node.failed ? ' is-failed' : '')
           }
+          data-name={node.label}
           style={{ '--facet': facet.color } as React.CSSProperties}
         >
           {node.tag ? <span className="node-label__tag">{node.tag}</span> : null}

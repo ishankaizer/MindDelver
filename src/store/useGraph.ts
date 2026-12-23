@@ -1,15 +1,31 @@
 import { create } from 'zustand'
 import * as THREE from 'three'
-import { fuse, seedTerms, sprout, type BrainSprout, type Context } from '../lib/brain'
-import type { FacetId } from '../lib/facets'
 import {
-  branchLength,
-  branchRadius,
-  childDirection,
-  hash01,
-  hashString,
-  seedDirection,
-} from '../lib/growth'
+  briefObject,
+  fuse,
+  headWord,
+  seedTerms,
+  sprout,
+  type BrainSprout,
+  type Context,
+  type FusionResult,
+  type MixInput,
+} from '../lib/brain'
+import {
+  SEED_ID,
+  decodeDive,
+  discard,
+  nodeBody,
+  shelve,
+  unshelve,
+  type Dive,
+  type Pin,
+} from '../lib/dive'
+import type { FacetId } from '../lib/facets'
+import { childDirection, gapDirection, seedDirection } from '../lib/growth'
+import { provoke, type Ingredient } from '../lib/provoke'
+
+export { SEED_ID }
 
 export type IdeaNode = {
   id: string
@@ -24,6 +40,8 @@ export type IdeaNode = {
   childIds: string[]
   grown: boolean
   pending: boolean
+  /** the word source could not be reached. Not the same as `empty`: this can be retried */
+  failed: boolean
   empty: boolean
   dir: THREE.Vector3
   length: number
@@ -38,18 +56,25 @@ export type FusionBlob = {
   title: string
   body: string
   crossings: string[]
-  provisional?: boolean
+  term: string
+  moves: string[]
+  ingredients: Ingredient[]
+  /** how many times the moves have been rolled again */
+  roll: number
+  written: boolean
+  /** the person's own idea, which is the thing the rest of this is for */
+  note: string
   parentIds: string[]
+  /** kept by name too, so a concept outlives the branches it came from */
+  parentLabels: string[]
   position: THREE.Vector3
   born: number
 }
 
-export const SEED_ID = 'seed'
-
 /**
  * How hard the pixel pass bites. Three stops rather than a slider: the only
  * choices anyone actually wants are "the look", "half the look" and "let me
- * read the geometry for a second".
+ * read the geometry for a second". `pixel` is the size of a cell in CSS pixels.
  */
 export const PIXEL_GRADES = [
   { name: 'clean', pixel: 1, palette: 0, dither: 0, saturation: 1.04 },
@@ -61,34 +86,84 @@ const GRADE_KEY = 'bhulandar.pixelGrade'
 
 const DEFAULT_GRADE = PIXEL_GRADES.length - 1
 
+/** Storage throws outright in some private modes, and losing a preference is not worth a crash. */
+export const remember = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* not remembered, still works */
+  }
+}
+export const recall = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
 function storedGrade(): number {
   // Number(null) is 0, not NaN, so an absent key has to be caught before the
   // parse or every first visit silently lands on the least interesting grade
-  const raw = localStorage.getItem(GRADE_KEY)
+  const raw = recall(GRADE_KEY)
   if (raw === null) return DEFAULT_GRADE
   const n = Number(raw)
   return Number.isInteger(n) && n >= 0 && n < PIXEL_GRADES.length ? n : DEFAULT_GRADE
 }
 
+/** Something taken out of the dive, with enough kept to put it back. */
+type Removed =
+  | { kind: 'branch'; label: string; root: string; nodes: IdeaNode[]; index: number }
+  | { kind: 'concept'; label: string; fusion: FusionBlob }
+
+export type LogTab = 'concepts' | 'references' | 'map'
+
+export type Notice = { id: number; text: string; undo?: boolean }
+
 type GraphState = {
+  diveId: string
   brief: string
   nodes: Record<string, IdeaNode>
   fusions: FusionBlob[]
+  pins: Pin[]
   selectedId: string | null
   mixIds: string[]
   fusing: boolean
+  removed: Removed[]
+  notice: Notice | null
   pixelGrade: number
   guideOpen: boolean
+  logOpen: boolean
+  logTab: LogTab
+  /** what the references tab is looking for */
+  harvestQuery: string
+  /** bumped to ask the camera for the whole coral */
+  frameAll: number
   plant: (brief: string) => void
+  surface: () => void
+  reopen: (id: string) => boolean
+  openLink: (code: string) => Promise<boolean>
+  forget: (id: string) => void
   plantFrom: (word: string) => void
   grow: (id: string) => Promise<void>
   select: (id: string | null) => void
+  prune: (id: string) => void
+  undo: () => void
   toggleMix: (id: string) => void
   clearMix: () => void
   makeFusion: () => Promise<void>
+  rollMoves: (id: string) => void
+  writeNote: (id: string, note: string) => void
   dismissFusion: (id: string) => void
+  togglePin: (pin: Pin) => void
   setPixelGrade: (grade: number) => void
   setGuideOpen: (open: boolean) => void
+  openLog: (tab?: LogTab) => void
+  closeLog: () => void
+  harvest: (query: string) => void
+  setHarvestQuery: (query: string) => void
+  say: (text: string, undo?: boolean) => void
+  showAll: () => void
 }
 
 function makeNode(
@@ -96,18 +171,10 @@ function makeNode(
   label: string,
   facet: FacetId,
   parent: IdeaNode | null,
-  index: number,
-  count: number,
+  dir: THREE.Vector3,
   extra: Partial<IdeaNode> = {},
 ): IdeaNode {
   const depth = parent ? parent.depth + 1 : 0
-  const seed = hashString(id)
-  const dir = parent
-    ? parent.id === SEED_ID
-      ? seedDirection(index, count)
-      : childDirection(parent.dir, index, count, depth, seed)
-    : new THREE.Vector3(0, 1, 0)
-
   return {
     id,
     label,
@@ -118,13 +185,11 @@ function makeNode(
     childIds: [],
     grown: false,
     pending: false,
+    failed: false,
     empty: false,
     dir,
-    length: parent ? branchLength(depth) : 0,
-    radius: parent ? branchRadius(depth) : 0.3,
-    bend: [(hash01(seed * 17) - 0.5) * 0.34, (hash01(seed * 41) - 0.5) * 0.34],
     born: performance.now(),
-    seed,
+    ...nodeBody(id, depth),
     ...extra,
   }
 }
@@ -133,15 +198,11 @@ export function worldPosition(
   nodes: Record<string, IdeaNode>,
   id: string,
 ): THREE.Vector3 {
-  const chain: IdeaNode[] = []
-  let cur = nodes[id]
-  while (cur) {
-    chain.unshift(cur)
-    cur = cur.parentId ? nodes[cur.parentId] : (undefined as unknown as IdeaNode)
-  }
   const pos = new THREE.Vector3()
-  for (const n of chain) {
-    if (n.parentId) pos.addScaledVector(n.dir, n.length)
+  let cur: IdeaNode | undefined = nodes[id]
+  while (cur && cur.parentId) {
+    pos.addScaledVector(cur.dir, cur.length)
+    cur = nodes[cur.parentId]
   }
   return pos
 }
@@ -157,156 +218,451 @@ function ancestorsOf(nodes: Record<string, IdeaNode>, id: string): string[] {
   return out
 }
 
+/** The node and everything growing out of it, parents always before children. */
+export function subtree(nodes: Record<string, IdeaNode>, id: string): IdeaNode[] {
+  const out: IdeaNode[] = []
+  const walk = [id]
+  while (walk.length > 0) {
+    const n = nodes[walk.shift()!]
+    if (!n) continue
+    out.push(n)
+    walk.push(...n.childIds)
+  }
+  return out
+}
+
+/** A mix can hold branches and finished concepts alike: a result is an ingredient too. */
+export function mixItem(s: Pick<GraphState, 'nodes' | 'fusions'>, id: string) {
+  const node = s.nodes[id]
+  if (node) {
+    return { id, label: node.label, facet: node.facet, position: worldPosition(s.nodes, id) }
+  }
+  const f = s.fusions.find((x) => x.id === id)
+  return f ? { id, label: f.title, facet: null, position: f.position } : null
+}
+
+/** Everything the tree already knows about an ingredient, so fusing asks the network for less. */
+function ingredientFor(s: GraphState, id: string): MixInput | null {
+  const node = s.nodes[id]
+  if (node) {
+    const of = (facet: FacetId) =>
+      node.childIds
+        .map((c) => s.nodes[c])
+        .filter((c) => c && c.facet === facet)
+        .map((c) => c.label)
+        .slice(0, 3)
+    return { label: node.label, query: node.queryTerm, parts: of('part'), qualities: of('quality') }
+  }
+  const f = s.fusions.find((x) => x.id === id)
+  return f ? { label: f.title, query: f.term, parts: [], qualities: [] } : null
+}
+
 let counter = 0
-const nextId = () => `n${++counter}`
+const nextId = (prefix = 'n') => `${prefix}${++counter}`
 
-export const useGraph = create<GraphState>((set, get) => ({
+const newDiveId = () => Math.random().toString(36).slice(2, 10)
+
+const RESUME = 'divien.current'
+const setCurrent = (id: string) => {
+  try {
+    if (id) sessionStorage.setItem(RESUME, id)
+    else sessionStorage.removeItem(RESUME)
+  } catch {
+    /* a reload will land on the surface instead of in the dive */
+  }
+}
+export const currentDive = () => {
+  try {
+    return sessionStorage.getItem(RESUME)
+  } catch {
+    return null
+  }
+}
+
+let noticeId = 0
+
+const EMPTY = {
+  diveId: '',
   brief: '',
-  nodes: {},
-  fusions: [],
+  nodes: {} as Record<string, IdeaNode>,
+  fusions: [] as FusionBlob[],
+  pins: [] as Pin[],
   selectedId: null,
-  mixIds: [],
+  mixIds: [] as string[],
   fusing: false,
-  pixelGrade: storedGrade(),
-  guideOpen: false,
+  removed: [] as Removed[],
+  notice: null,
+  logOpen: false,
+  harvestQuery: '',
+}
 
-  plant: (brief) => {
-    counter = 0
-    const seedNode = makeNode(SEED_ID, brief, 'sense', null, 0, 1, { grown: true })
-    const nodes: Record<string, IdeaNode> = { [SEED_ID]: seedNode }
+export const useGraph = create<GraphState>((set, get) => {
+  const load = (id: string, dive: Dive) => {
+    flushSave()
+    counter = [...Object.keys(dive.nodes), ...dive.fusions.map((f) => f.id)].reduce(
+      (max, k) => Math.max(max, Number(k.replace(/\D/g, '')) || 0),
+      0,
+    )
+    setCurrent(id)
+    set((s) => ({ ...EMPTY, ...dive, diveId: id, frameAll: s.frameAll + 1 }))
+  }
 
-    const terms = seedTerms(brief)
-    terms.forEach((term, i) => {
-      const id = nextId()
-      nodes[id] = makeNode(id, term, 'sense', seedNode, i, terms.length)
-      seedNode.childIds.push(id)
-    })
+  return {
+    ...EMPTY,
+    pixelGrade: storedGrade(),
+    guideOpen: false,
+    logTab: 'concepts',
+    frameAll: 0,
 
-    set({ brief, nodes, fusions: [], selectedId: null, mixIds: [] })
-  },
-
-  plantFrom: (word) => {
-    const { nodes } = get()
-    const seedNode = nodes[SEED_ID]
-    if (!seedNode) return
-    if (Object.values(nodes).some((n) => n.label.toLowerCase() === word.toLowerCase())) {
-      return
-    }
-
-    const next = { ...nodes }
-    const parent: IdeaNode = { ...seedNode, childIds: [...seedNode.childIds] }
-    const id = nextId()
-    const total = parent.childIds.length + 1
-    next[id] = makeNode(id, word, 'sense', parent, parent.childIds.length, total)
-    parent.childIds.push(id)
-    next[SEED_ID] = parent
-
-    set({ nodes: next, selectedId: id })
-  },
-
-  grow: async (id) => {
-    const { nodes, brief } = get()
-    const parent = nodes[id]
-    if (!parent || parent.grown || parent.pending) return
-
-    set({ nodes: { ...nodes, [id]: { ...parent, pending: true } } })
-
-    const ctx: Context = { brief, ancestors: ancestorsOf(nodes, id) }
-    let sprouts: BrainSprout[]
-    try {
-      sprouts = await sprout(parent.queryTerm || parent.label, ctx)
-    } catch {
-      sprouts = []
-    }
-
-    const current = get().nodes
-    const live = current[id]
-    if (!live) return
-
-    const next = { ...current }
-    const parentCopy: IdeaNode = {
-      ...live,
-      grown: true,
-      pending: false,
-      empty: sprouts.length === 0,
-      childIds: [],
-    }
-    next[id] = parentCopy
-
-    sprouts.forEach((s, i) => {
-      const cid = nextId()
-      next[cid] = makeNode(cid, s.label, s.facet, parentCopy, i, sprouts.length, {
-        note: s.note,
-        tag: s.tag,
-        queryTerm: s.query ?? s.label,
+    plant: (brief) => {
+      flushSave()
+      counter = 0
+      const id = newDiveId()
+      const seedNode = makeNode(SEED_ID, brief, 'sense', null, new THREE.Vector3(0, 1, 0), {
+        grown: true,
       })
-      parentCopy.childIds.push(cid)
-    })
+      const nodes: Record<string, IdeaNode> = { [SEED_ID]: seedNode }
 
-    set({ nodes: next })
-  },
+      const found = seedTerms(brief)
+      // a brief made entirely of small words still deserves something to pull on
+      const terms = found.length > 0 ? found : [briefObject(brief)]
+      terms.forEach((term, i) => {
+        const nid = nextId()
+        nodes[nid] = makeNode(nid, term, 'sense', seedNode, seedDirection(i, terms.length))
+        seedNode.childIds.push(nid)
+      })
 
-  select: (id) => set({ selectedId: id }),
+      setCurrent(id)
+      set((s) => ({ ...EMPTY, diveId: id, brief, nodes, frameAll: s.frameAll + 1 }))
+    },
 
-  toggleMix: (id) =>
-    set((s) => {
-      if (s.mixIds.includes(id)) return { mixIds: s.mixIds.filter((m) => m !== id) }
-      if (s.mixIds.length >= 3) return { mixIds: [...s.mixIds.slice(1), id] }
-      return { mixIds: [...s.mixIds, id] }
-    }),
+    surface: () => {
+      flushSave()
+      setCurrent('')
+      set(EMPTY)
+    },
 
-  clearMix: () => set({ mixIds: [] }),
+    reopen: (id) => {
+      const dive = unshelve(id)
+      if (!dive) return false
+      load(id, dive)
+      return true
+    },
 
-  makeFusion: async () => {
-    const { mixIds, nodes, fusions, brief, fusing } = get()
-    if (mixIds.length < 2 || fusing) return
+    openLink: async (code) => {
+      const dive = await decodeDive(code)
+      if (!dive) return false
+      // always a copy: opening somebody's link must never write over your own
+      load(newDiveId(), dive)
+      return true
+    },
 
-    set({ fusing: true })
-    const labels = mixIds.map((m) => nodes[m].queryTerm || nodes[m].label)
+    forget: (id) => discard(id),
 
-    let result
-    try {
-      result = await fuse(labels, { brief, ancestors: [] })
-    } catch {
-      result = null
-    }
-    if (!result) {
-      set({ fusing: false })
-      return
-    }
+    plantFrom: (word) => {
+      const { nodes } = get()
+      const seedNode = nodes[SEED_ID]
+      if (!seedNode) return
+      const already = Object.values(nodes).find(
+        (n) => n.id !== SEED_ID && n.label.toLowerCase() === word.toLowerCase(),
+      )
+      if (already) {
+        set({ selectedId: already.id })
+        return
+      }
 
-    const centroid = new THREE.Vector3()
-    mixIds.forEach((m) => centroid.add(worldPosition(get().nodes, m)))
-    centroid.multiplyScalar(1 / mixIds.length)
-    centroid.y += 1.4
-
-    const id = `f${fusions.length + 1}`
-    set({
-      fusions: [
-        ...fusions,
-        {
-          id,
-          title: result.title,
-          body: result.body,
-          crossings: result.crossings,
-          provisional: result.provisional,
-          parentIds: mixIds,
-          position: centroid,
-          born: performance.now(),
+      const id = nextId()
+      const dir = gapDirection(
+        seedNode.childIds.map((c) => nodes[c].dir),
+        seedNode.childIds.length,
+      )
+      set({
+        nodes: {
+          ...nodes,
+          [id]: makeNode(id, word, 'sense', seedNode, dir),
+          [SEED_ID]: { ...seedNode, childIds: [...seedNode.childIds, id] },
         },
-      ],
-      mixIds: [],
-      fusing: false,
-    })
-  },
+        selectedId: id,
+      })
+    },
 
-  dismissFusion: (id) =>
-    set((s) => ({ fusions: s.fusions.filter((f) => f.id !== id) })),
+    grow: async (id) => {
+      const { nodes, brief, diveId } = get()
+      const parent = nodes[id]
+      if (!parent || parent.grown || parent.pending) return
 
-  setPixelGrade: (grade) => {
-    localStorage.setItem(GRADE_KEY, String(grade))
-    set({ pixelGrade: grade })
-  },
+      set({ nodes: { ...nodes, [id]: { ...parent, pending: true, failed: false } } })
 
-  setGuideOpen: (open) => set({ guideOpen: open }),
-}))
+      const ctx: Context = { brief, ancestors: ancestorsOf(nodes, id) }
+      let sprouts: BrainSprout[] = []
+      let failed = false
+      try {
+        sprouts = await sprout(parent.queryTerm || parent.label, ctx)
+      } catch {
+        failed = true
+      }
+
+      // ids restart with every brief, so an answer that arrives after a new one
+      // was planted would otherwise graft itself onto a stranger
+      if (get().diveId !== diveId) return
+      const current = get().nodes
+      const live = current[id]
+      if (!live) return
+
+      if (failed) {
+        set({ nodes: { ...current, [id]: { ...live, pending: false, failed: true } } })
+        get().say('could not reach the word source. tap it again to retry.')
+        return
+      }
+
+      const next = { ...current }
+      const parentCopy: IdeaNode = {
+        ...live,
+        grown: true,
+        pending: false,
+        failed: false,
+        empty: sprouts.length === 0,
+        childIds: [],
+      }
+      next[id] = parentCopy
+
+      const now = performance.now()
+      sprouts.forEach((s, i) => {
+        const cid = nextId()
+        const dir = childDirection(parentCopy.dir, i, sprouts.length, parentCopy.depth + 1, parentCopy.seed)
+        next[cid] = makeNode(cid, s.label, s.facet, parentCopy, dir, {
+          note: s.note,
+          tag: s.tag,
+          queryTerm: s.query ?? s.label,
+          // one after another round the ring, so the eye gets to count the facets
+          born: now + i * 55,
+        })
+        parentCopy.childIds.push(cid)
+      })
+
+      set({ nodes: next })
+    },
+
+    select: (id) => set({ selectedId: id }),
+
+    prune: (id) => {
+      const { nodes, mixIds, selectedId, removed } = get()
+      const node = nodes[id]
+      if (!node || !node.parentId) return
+      const parent = nodes[node.parentId]
+      const gone = subtree(nodes, id)
+      const goneIds = new Set(gone.map((n) => n.id))
+
+      const next = { ...nodes }
+      for (const g of goneIds) delete next[g]
+      next[parent.id] = { ...parent, childIds: parent.childIds.filter((c) => c !== id) }
+
+      set({
+        nodes: next,
+        mixIds: mixIds.filter((m) => !goneIds.has(m)),
+        selectedId:
+          selectedId && goneIds.has(selectedId)
+            ? parent.id === SEED_ID
+              ? null
+              : parent.id
+            : selectedId,
+        removed: [
+          ...removed.slice(-19),
+          {
+            kind: 'branch',
+            label: node.label,
+            root: id,
+            nodes: gone,
+            index: parent.childIds.indexOf(id),
+          },
+        ],
+      })
+      const under = gone.length - 1
+      get().say(`pruned ${node.label}${under > 0 ? ` and ${under} under it` : ''}`, true)
+    },
+
+    undo: () => {
+      const { removed, nodes, fusions } = get()
+      const last = removed[removed.length - 1]
+      if (!last) return
+      const rest = removed.slice(0, -1)
+
+      if (last.kind === 'concept') {
+        set({
+          fusions: [...fusions, last.fusion],
+          selectedId: last.fusion.id,
+          removed: rest,
+          notice: null,
+        })
+        return
+      }
+
+      const root = last.nodes[0]
+      const parent = root.parentId ? nodes[root.parentId] : undefined
+      if (!parent) {
+        set({ removed: rest, notice: null })
+        return
+      }
+      const next = { ...nodes }
+      const now = performance.now()
+      for (const n of last.nodes) {
+        // anything mid-question when it was cut has nobody waiting for the answer now
+        next[n.id] = { ...n, pending: false, born: now + (n.depth - root.depth) * 160 }
+      }
+      const childIds = [...parent.childIds]
+      childIds.splice(last.index, 0, last.root)
+      next[parent.id] = { ...parent, childIds }
+      set({ nodes: next, selectedId: last.root, removed: rest, notice: null })
+    },
+
+    toggleMix: (id) =>
+      set((s) => {
+        if (id === SEED_ID) return s
+        if (s.mixIds.includes(id)) return { mixIds: s.mixIds.filter((m) => m !== id) }
+        if (s.mixIds.length >= 3) return { mixIds: [...s.mixIds.slice(1), id] }
+        return { mixIds: [...s.mixIds, id] }
+      }),
+
+    clearMix: () => set({ mixIds: [] }),
+
+    makeFusion: async () => {
+      const state = get()
+      const { mixIds, brief, fusing, diveId } = state
+      if (mixIds.length < 2 || fusing) return
+
+      const items = mixIds.map((m) => mixItem(state, m)).filter((x) => x !== null)
+      const inputs = mixIds.map((m) => ingredientFor(state, m)).filter((x) => x !== null)
+      if (inputs.length < 2) return
+
+      set({ fusing: true })
+      let result: FusionResult
+      try {
+        result = await fuse(inputs, { brief, ancestors: [] })
+      } catch {
+        if (get().diveId === diveId) set({ fusing: false })
+        get().say('that crossing did not come back. try combining again.')
+        return
+      }
+      if (get().diveId !== diveId) return
+
+      const centroid = new THREE.Vector3()
+      items.forEach((m) => centroid.add(m.position))
+      centroid.multiplyScalar(1 / items.length)
+      centroid.y += 1.4
+      // two concepts off the same neighbourhood would otherwise share a spot
+      const { fusions } = get()
+      while (fusions.some((f) => f.position.distanceTo(centroid) < 1.5)) centroid.y += 1.7
+
+      const id = nextId('f')
+      set({
+        fusions: [
+          ...fusions,
+          {
+            ...result,
+            id,
+            roll: 0,
+            note: '',
+            parentIds: items.map((m) => m.id),
+            parentLabels: items.map((m) => m.label),
+            position: centroid,
+            born: performance.now(),
+          },
+        ],
+        mixIds: [],
+        fusing: false,
+        selectedId: id,
+      })
+    },
+
+    rollMoves: (id) =>
+      set((s) => ({
+        fusions: s.fusions.map((f) => {
+          if (f.id !== id) return f
+          const roll = f.roll + 1
+          return {
+            ...f,
+            roll,
+            moves: provoke(f.ingredients, briefObject(s.brief), f.crossings, roll),
+          }
+        }),
+      })),
+
+    writeNote: (id, note) =>
+      set((s) => ({ fusions: s.fusions.map((f) => (f.id === id ? { ...f, note } : f)) })),
+
+    dismissFusion: (id) => {
+      const { fusions, mixIds, selectedId, removed } = get()
+      const fusion = fusions.find((f) => f.id === id)
+      if (!fusion) return
+      set({
+        fusions: fusions.filter((f) => f.id !== id),
+        mixIds: mixIds.filter((m) => m !== id),
+        selectedId: selectedId === id ? null : selectedId,
+        removed: [...removed.slice(-19), { kind: 'concept', label: fusion.title, fusion }],
+      })
+      get().say(`let go of ${fusion.title}`, true)
+    },
+
+    togglePin: (pin) =>
+      set((s) => ({
+        pins: s.pins.some((p) => p.id === pin.id)
+          ? s.pins.filter((p) => p.id !== pin.id)
+          : [...s.pins, pin],
+      })),
+
+    setPixelGrade: (grade) => {
+      remember(GRADE_KEY, String(grade))
+      set({ pixelGrade: grade })
+    },
+
+    setGuideOpen: (open) => set({ guideOpen: open }),
+    openLog: (tab) => set((s) => ({ logOpen: true, logTab: tab ?? s.logTab })),
+    closeLog: () => set({ logOpen: false }),
+    harvest: (query) => set({ logOpen: true, logTab: 'references', harvestQuery: query }),
+    setHarvestQuery: (query) => set({ harvestQuery: query }),
+    say: (text, undo) => set({ notice: { id: ++noticeId, text, undo } }),
+    showAll: () => set((s) => ({ frameAll: s.frameAll + 1 })),
+  }
+})
+
+/** The short word to go looking for pictures of, rather than the whole label. */
+export function harvestTermFor(s: Pick<GraphState, 'nodes' | 'fusions'>, id: string): string {
+  const node = s.nodes[id]
+  if (node) return node.label.split(/\s+/).length <= 3 ? node.label : headWord(node.queryTerm.toLowerCase())
+  const f = s.fusions.find((x) => x.id === id)
+  if (!f) return ''
+  return f.parentLabels.map((l) => headWord(l.toLowerCase())).join(' ')
+}
+
+/* ---------- keeping it ---------- */
+
+const SAVE_AFTER_MS = 500
+let timer: number | undefined
+let warned = false
+
+function save() {
+  window.clearTimeout(timer)
+  timer = undefined
+  const { diveId, brief, nodes, fusions, pins } = useGraph.getState()
+  if (!diveId || !brief) return
+  if (!shelve(diveId, { brief, nodes, fusions, pins }) && !warned) {
+    warned = true
+    useGraph.getState().say('this browser is not letting the dive be saved. copy a link to keep it.')
+  }
+}
+
+useGraph.subscribe((s, prev) => {
+  if (!s.diveId || (s.nodes === prev.nodes && s.fusions === prev.fusions && s.pins === prev.pins)) return
+  window.clearTimeout(timer)
+  timer = window.setTimeout(save, SAVE_AFTER_MS)
+})
+
+/** A phone kills a tab without warning, so the last half second is not left to a timer. */
+export function flushSave() {
+  if (timer !== undefined) save()
+}
+
+window.addEventListener('pagehide', flushSave)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushSave()
+})

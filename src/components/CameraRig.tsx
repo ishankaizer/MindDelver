@@ -1,0 +1,132 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import { SEED_ID, useGraph, worldPosition } from '../store/useGraph'
+
+type Controls = {
+  target: THREE.Vector3
+  update: () => void
+  addEventListener: (e: string, f: () => void) => void
+  removeEventListener: (e: string, f: () => void) => void
+} | null
+
+type Goal = { center: THREE.Vector3; distance: number; until: number }
+
+const EASE_MS = 2200
+
+/**
+ * The camera goes where the thinking is, then lets go.
+ *
+ * It used to refit the entire coral every time anything grew, so the further in
+ * you got the smaller everything became, until the branch you had just opened
+ * was a speck with a label on it. Now opening a branch frames that branch, and
+ * the whole coral is one key away. The moment a hand touches the controls the
+ * move is dropped: a camera that argues is worse than one that does nothing.
+ */
+export function CameraRig() {
+  const controls = useThree((s) => s.controls) as unknown as Controls
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
+  const size = useThree((s) => s.size)
+  const goal = useRef<Goal | null>(null)
+  const offset = useMemo(() => new THREE.Vector3(), [])
+
+  const selectedId = useGraph((s) => s.selectedId)
+  const kids = useGraph((s) => (s.selectedId ? s.nodes[s.selectedId]?.childIds.length ?? 0 : 0))
+  const frameAll = useGraph((s) => s.frameAll)
+  const logOpen = useGraph((s) => s.logOpen)
+
+  // a tall phone sees far less to either side, so it has to stand further back
+  const portrait = size.width < size.height ? Math.min(1.75, 0.55 + (size.height / size.width) * 0.42) : 1
+
+  const aim = (points: THREE.Vector3[], pad: number, near: number) => {
+    const box = new THREE.Box3().setFromPoints(points)
+    const center = box.getCenter(new THREE.Vector3())
+    const radius = box.getSize(new THREE.Vector3()).length() / 2
+    goal.current = {
+      center,
+      distance: Math.max(near, radius * 1.95 + pad) * portrait,
+      until: performance.now() + EASE_MS,
+    }
+  }
+
+  useEffect(() => {
+    const { nodes, fusions } = useGraph.getState()
+    const ids = Object.keys(nodes)
+    if (ids.length === 0) {
+      goal.current = { center: new THREE.Vector3(0, 6, 0), distance: 13.75 * portrait, until: performance.now() + EASE_MS }
+      return
+    }
+    aim([...ids.map((id) => worldPosition(nodes, id)), ...fusions.map((f) => f.position)], 4, 12)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frameAll])
+
+  useEffect(() => {
+    if (!selectedId) return
+    const { nodes, fusions } = useGraph.getState()
+    const node = nodes[selectedId]
+    if (node) {
+      const around = [selectedId, ...node.childIds]
+      // on its own a node has no size, so its stalk stands in for it
+      if (node.childIds.length === 0 && node.parentId) around.push(node.parentId)
+      aim(around.map((id) => worldPosition(nodes, id)), 4.5, 10)
+      return
+    }
+    const f = fusions.find((x) => x.id === selectedId)
+    if (f) {
+      const from = f.parentIds.filter((p) => nodes[p] && p !== SEED_ID)
+      aim([f.position, ...from.map((p) => worldPosition(nodes, p))], 5, 11)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, kids])
+
+  useEffect(() => {
+    if (!controls) return
+    const drop = () => {
+      goal.current = null
+    }
+    controls.addEventListener('start', drop)
+    return () => controls.removeEventListener('start', drop)
+  }, [controls])
+
+  // the panels cover part of the water, so the middle of the picture is moved to
+  // the middle of what is still showing rather than the middle of the screen
+  const shift = useRef({ x: 0, y: 0 })
+  useFrame((_, delta) => {
+    const narrow = size.width <= 680
+    const rect = (s: string) => document.querySelector(s)?.getBoundingClientRect()
+    let x = 0
+    let y = 0
+    if (narrow) {
+      const top = rect('.hud__top')?.bottom ?? 0
+      const bottom = rect('.hud__dock')?.top ?? size.height
+      if (bottom > top) y = size.height / 2 - (top + bottom) / 2
+    } else if (logOpen) {
+      x = 200
+    }
+    const k = 1 - Math.exp(-delta * 5)
+    const s = shift.current
+    s.x += (x - s.x) * k
+    s.y += (y - s.y) * k
+    if (Math.abs(s.x) < 0.5 && Math.abs(s.y) < 0.5) {
+      if (camera.view?.enabled) camera.clearViewOffset()
+    } else {
+      camera.setViewOffset(size.width, size.height, s.x, s.y, size.width, size.height)
+    }
+
+    const g = goal.current
+    if (!g || !controls) return
+    if (performance.now() > g.until) {
+      goal.current = null
+      return
+    }
+    // time-based, so a slow phone arrives at the same moment as a fast laptop
+    const ease = 1 - Math.exp(-Math.min(delta, 0.1) * 2.6)
+    controls.target.lerp(g.center, ease)
+    offset.copy(camera.position).sub(controls.target)
+    offset.setLength(THREE.MathUtils.lerp(offset.length(), g.distance, ease))
+    camera.position.copy(controls.target).add(offset)
+    controls.update()
+  })
+
+  return null
+}

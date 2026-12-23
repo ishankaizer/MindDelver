@@ -327,7 +327,7 @@ function useShortcuts() {
           s.setPixelGrade((s.pixelGrade + 1) % PIXEL_GRADES.length)
           break
         case 'n':
-          s.plant('')
+          s.surface()
           break
       }
     }
@@ -339,7 +339,7 @@ function useShortcuts() {
 
 export function Hud() {
   const brief = useGraph((s) => s.brief)
-  const plant = useGraph((s) => s.plant)
+  const surface = useGraph((s) => s.surface)
   const setGuideOpen = useGraph((s) => s.setGuideOpen)
   // collapsed by default; irrelevant on desktop, where CSS keeps the body
   // always visible and hides the toggle regardless of this state
@@ -369,7 +369,7 @@ export function Hud() {
             >
               <span className="brief__mark">bhulandar</span>
               <span className="brief__text">{brief}</span>
-              <button onClick={() => plant('')}>new brief</button>
+              <button onClick={surface}>new brief</button>
             </motion.div>
 
             <motion.div
